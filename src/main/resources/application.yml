@@ -1,0 +1,33 @@
+spring:
+  application:
+    name: ai-chat-service
+
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+jwt:
+  secret: ${JWT_SECRET}
+  internal-secret: ${INTERNAL_JWT_SECRET}
+  access-expiry-minutes: ${JWT_ACCESS_EXPIRY_MINUTES:15}
+  refresh-expiry-days: ${JWT_REFRESH_EXPIRY_DAYS:7}
+
+agent:
+  service-url: ${AGENT_SERVICE_URL:http://localhost:8001}
+
+apikey:
+  encryption:
+    # Override with API_KEY_ENCRYPTION_SECRET env var in production.
+    # Default is a dev-only key — never use this value outside local development.
+    secret: ${API_KEY_ENCRYPTION_SECRET:1stD4DYN5mtq0n5v37QLZjyoyDus6qFaxmI+pLsolHM=}

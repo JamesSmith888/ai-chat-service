@@ -1,0 +1,116 @@
+package org.jim.aichatservice.auth;
+
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtException;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.Keys;
+import lombok.extern.slf4j.Slf4j;
+import org.jim.aichatservice.user.User;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
+import javax.crypto.SecretKey;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.Date;
+import java.util.UUID;
+
+@Slf4j
+@Service
+public class TokenService {
+
+    private final SecretKey accessKey;
+    private final SecretKey internalKey;
+    private final long accessExpiryMinutes;
+    private final long refreshExpiryDays;
+
+    public TokenService(
+            @Value("${jwt.secret}") String jwtSecret,
+            @Value("${jwt.internal-secret}") String internalSecret,
+            @Value("${jwt.access-expiry-minutes:15}") long accessExpiryMinutes,
+            @Value("${jwt.refresh-expiry-days:7}") long refreshExpiryDays) {
+        this.accessKey = Keys.hmacShaKeyFor(jwtSecret.getBytes(StandardCharsets.UTF_8));
+        this.internalKey = Keys.hmacShaKeyFor(internalSecret.getBytes(StandardCharsets.UTF_8));
+        this.accessExpiryMinutes = accessExpiryMinutes;
+        this.refreshExpiryDays = refreshExpiryDays;
+    }
+
+    public String generateAccessToken(User user) {
+        Instant now = Instant.now();
+        Instant expiry = now.plusSeconds(accessExpiryMinutes * 60);
+        return Jwts.builder()
+                .subject(user.getUsername())
+                .claim("userId", user.getId())
+                .claim("role", user.getRole().name())
+                .issuedAt(Date.from(now))
+                .expiration(Date.from(expiry))
+                .signWith(accessKey)
+                .compact();
+    }
+
+    public String generateRefreshTokenValue() {
+        return UUID.randomUUID().toString();
+    }
+
+    public String generateInternalServiceToken() {
+        Instant now = Instant.now();
+        Instant expiry = now.plusSeconds(3600);
+        return Jwts.builder()
+                .subject("internal-service")
+                .claim("service", "ai-chat-agent")
+                .issuedAt(Date.from(now))
+                .expiration(Date.from(expiry))
+                .signWith(internalKey)
+                .compact();
+    }
+
+    public Instant refreshTokenExpiry() {
+        return Instant.now().plusSeconds(refreshExpiryDays * 24 * 3600);
+    }
+
+    public String extractUsername(String token) {
+        return parseClaims(token).getSubject();
+    }
+
+    public boolean isAccessTokenValid(String token) {
+        try {
+            Claims claims = parseClaims(token);
+            return !claims.getExpiration().toInstant().isBefore(Instant.now());
+        } catch (JwtException | IllegalArgumentException e) {
+            log.warn("JWT validation failed, reason={}", e.getMessage());
+            return false;
+        }
+    }
+
+    public boolean isInternalTokenValid(String token) {
+        try {
+            Jwts.parser()
+                    .verifyWith(internalKey)
+                    .build()
+                    .parseSignedClaims(token);
+            return true;
+        } catch (JwtException | IllegalArgumentException e) {
+            log.warn("Internal JWT validation failed, reason={}", e.getMessage());
+            return false;
+        }
+    }
+
+    public Long extractUserId(String token) {
+        Object value = parseClaims(token).get("userId");
+        if (value instanceof Integer i) return i.longValue();
+        if (value instanceof Long l) return l;
+        return null;
+    }
+
+    public String extractRole(String token) {
+        return (String) parseClaims(token).get("role");
+    }
+
+    private Claims parseClaims(String token) {
+        return Jwts.parser()
+                .verifyWith(accessKey)
+                .build()
+                .parseSignedClaims(token)
+                .getPayload();
+    }
+}

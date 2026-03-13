@@ -1,0 +1,81 @@
+package org.jim.aichatservice.apiconfig;
+
+import jakarta.persistence.*;
+import lombok.*;
+import org.jim.aichatservice.user.User;
+
+import java.time.Instant;
+import java.util.UUID;
+
+/**
+ * JPA entity for a user's LLM provider API key configuration.
+ * The API key is stored AES-256-GCM encrypted via {@link org.jim.aichatservice.apiconfig.crypto.ApiKeyEncryptor}.
+ */
+@Entity
+@Table(
+    name = "user_api_configs",
+    uniqueConstraints = @UniqueConstraint(columnNames = {"user_id", "provider"})
+)
+@Getter
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+public class UserApiConfig {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
+    @Column(name = "id", updatable = false, nullable = false)
+    private UUID id;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "user_id", nullable = false, updatable = false)
+    private User user;
+
+    /** Provider identifier: deepseek | openai | anthropic | custom */
+    @Column(name = "provider", nullable = false, length = 50, updatable = false)
+    private String provider;
+
+    /** AES-256-GCM encrypted API key, Base64-encoded. Never returned in plaintext to the client. */
+    @Setter
+    @Column(name = "encrypted_api_key", nullable = false, columnDefinition = "TEXT")
+    private String encryptedApiKey;
+
+    /** Selected model name, e.g. "deepseek-chat", "gpt-4o". */
+    @Setter
+    @Column(name = "model", length = 100)
+    private String model;
+
+    /** Base URL for custom OpenAI-compatible gateways. Null for standard providers. */
+    @Setter
+    @Column(name = "base_url", length = 500)
+    private String baseUrl;
+
+    /** Friendly label for the configuration, required for the 'custom' provider. */
+    @Setter
+    @Column(name = "display_name", length = 100)
+    private String displayName;
+
+    /** Whether this is the currently active configuration for the user. */
+    @Setter
+    @Column(name = "active", nullable = false)
+    @Builder.Default
+    private boolean active = false;
+
+    /**
+     * Set to true by the Python agent when it detects an API key authentication failure.
+     * Cleared to false when the user saves a new key via the save endpoint.
+     */
+    @Setter
+    @Column(name = "needs_update", nullable = false)
+    @Builder.Default
+    private boolean needsUpdate = false;
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    @Builder.Default
+    private Instant createdAt = Instant.now();
+
+    @Setter
+    @Column(name = "updated_at", nullable = false)
+    @Builder.Default
+    private Instant updatedAt = Instant.now();
+}

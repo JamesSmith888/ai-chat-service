@@ -1,0 +1,80 @@
+package org.jim.aichatservice.config;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.http.HttpServletResponse;
+import lombok.RequiredArgsConstructor;
+import org.jim.aichatservice.auth.JwtFilter;
+import org.jim.aichatservice.common.ApiResponse;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.MediaType;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+
+@Configuration
+@EnableWebSecurity
+@RequiredArgsConstructor
+public class SecurityConfig {
+
+    private final JwtFilter jwtFilter;
+    private final ObjectMapper objectMapper;
+
+    @Bean
+    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+        http
+            .csrf(AbstractHttpConfigurer::disable)
+            .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .authorizeHttpRequests(auth -> auth
+                // Public: register / login / refresh
+                .requestMatchers("/api/v1/auth/**").permitAll()
+                // Public: anonymous quota (device-based, no user JWT)
+                .requestMatchers("/api/v1/quota/**").permitAll()
+                // Internal: validated by a separate internal JWT inside the controller
+                .requestMatchers("/api/v1/mcp/internal/**").permitAll()
+                // Protected: MCP user-facing endpoints require a valid user JWT
+                .requestMatchers("/api/v1/mcp/**").authenticated()
+                // Internal: skills list for the Python agent (validated by internal JWT inside the controller)
+                .requestMatchers("/api/v1/skills/internal/**").permitAll()
+                // Protected: skills user-facing endpoints require a valid user JWT
+                .requestMatchers("/api/v1/skills/**").authenticated()
+                // Internal: API config for the Python agent (validated by internal JWT inside the controller)
+                .requestMatchers("/api/v1/apiconfig/internal/**").permitAll()
+                // Protected: API config user-facing endpoints require a valid user JWT
+                .requestMatchers("/api/v1/apiconfig/**").authenticated()
+                // Everything else is open for now (chat uses its own Python-side auth)
+                .anyRequest().permitAll()
+            )
+            .exceptionHandling(ex -> ex
+                .authenticationEntryPoint((request, response, authException) -> {
+                    response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                    response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+                    response.setCharacterEncoding("UTF-8");
+                    objectMapper.writeValue(
+                            response.getWriter(),
+                            ApiResponse.error("Authentication required")
+                    );
+                })
+            )
+            .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class);
+
+        return http.build();
+    }
+
+    @Bean
+    public PasswordEncoder passwordEncoder() {
+        return new BCryptPasswordEncoder();
+    }
+
+    @Bean
+    public AuthenticationManager authenticationManager(AuthenticationConfiguration config) throws Exception {
+        return config.getAuthenticationManager();
+    }
+}
