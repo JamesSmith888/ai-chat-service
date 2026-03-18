@@ -16,6 +16,7 @@ public record UserApiConfigResponse(
         String displayName,
         boolean active,
         boolean needsUpdate,
+        boolean supportsVision,
         Instant createdAt,
         Instant updatedAt
 ) {}

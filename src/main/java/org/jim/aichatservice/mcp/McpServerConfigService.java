@@ -34,6 +34,7 @@ public class McpServerConfigService {
                 .user(user)
                 .name(request.name())
                 .url(request.url())
+                .requiresAuth(Boolean.TRUE.equals(request.requiresAuth()))
                 .build();
         config = repository.save(config);
         log.info("MCP server config created, userId={} name={}", user.getId(), config.getName());
@@ -124,7 +125,8 @@ public class McpServerConfigService {
         List<McpServerInternalListResponse.McpServerInternalItem> servers = repository
                 .findAllByUserIdAndEnabledTrueOrderByCreatedAtAsc(userId)
                 .stream()
-                .map(c -> new McpServerInternalListResponse.McpServerInternalItem(c.getId().toString().replace("-", ""), c.getName(), c.getUrl()))
+                .map(c -> new McpServerInternalListResponse.McpServerInternalItem(
+                        c.getId().toString().replace("-", ""), c.getName(), c.getUrl(), c.isRequiresAuth()))
                 .toList();
         return new McpServerInternalListResponse(servers);
     }
@@ -135,6 +137,7 @@ public class McpServerConfigService {
                 config.getName(),
                 config.getUrl(),
                 config.isEnabled(),
+                config.isRequiresAuth(),
                 config.getCreatedAt()
         );
     }

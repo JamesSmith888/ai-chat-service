@@ -6,5 +6,6 @@ import org.hibernate.validator.constraints.URL;
 
 public record McpServerCreateRequest(
         @NotBlank @Size(min = 1, max = 100) String name,
-        @NotBlank @URL @Size(max = 500) String url
+        @NotBlank @URL @Size(max = 500) String url,
+        Boolean requiresAuth  // null means false (optional field for backward compat)
 ) {}

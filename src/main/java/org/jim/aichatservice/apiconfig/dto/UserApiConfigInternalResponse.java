@@ -8,5 +8,6 @@ public record UserApiConfigInternalResponse(
         String provider,
         String apiKey,    // plaintext — internal use only
         String model,
-        String baseUrl
+        String baseUrl,
+        boolean supportsVision
 ) {}

@@ -70,6 +70,16 @@ public class UserApiConfig {
     @Builder.Default
     private boolean needsUpdate = false;
 
+    /**
+     * Whether the saved model supports multimodal (image/document/audio/video) input.
+     * Derived from the ModelInfo returned by the Python model-list API when the user
+     * selects a model.  Defaults to true.
+     */
+    @Setter
+    @Column(name = "supports_vision", nullable = false, columnDefinition = "boolean default true")
+    @Builder.Default
+    private boolean supportsVision = true;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     @Builder.Default
     private Instant createdAt = Instant.now();

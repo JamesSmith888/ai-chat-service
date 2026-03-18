@@ -8,6 +8,7 @@ public record McpServerInternalListResponse(
     public record McpServerInternalItem(
             String id,
             String name,
-            String url
+            String url,
+            boolean requiresAuth
     ) {}
 }

@@ -8,12 +8,12 @@ import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jim.aichatservice.common.ApiResponse;
-import org.jim.aichatservice.user.UserRepository;
+import org.jim.aichatservice.user.Role;
+import org.jim.aichatservice.user.User;
 import org.springframework.http.MediaType;
 import org.springframework.lang.NonNull;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -29,7 +29,6 @@ public class JwtFilter extends OncePerRequestFilter {
 
     private final ObjectMapper objectMapper;
     private final TokenService tokenService;
-    private final UserRepository userRepository;
 
     // Internal service endpoints validate their own token (internalKey) in the
     // controller layer.  Skip user-JWT validation entirely for these paths so
@@ -68,14 +67,26 @@ public class JwtFilter extends OncePerRequestFilter {
         }
 
         String username = tokenService.extractUsername(token);
-        if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {
-            UserDetails userDetails = userRepository.findByUsername(username).orElse(null);
-            if (userDetails != null) {
-                UsernamePasswordAuthenticationToken auth =
-                        new UsernamePasswordAuthenticationToken(userDetails, null, userDetails.getAuthorities());
-                auth.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
-                SecurityContextHolder.getContext().setAuthentication(auth);
-            }
+        Long userId = tokenService.extractUserId(token);
+        String roleStr = tokenService.extractRole(token);
+
+        if (username != null && userId != null
+                && SecurityContextHolder.getContext().getAuthentication() == null) {
+            // Build a minimal User principal directly from JWT claims.
+            // This avoids a database round-trip on every authenticated request
+            // while still providing the id, username, and role that controllers need.
+            Role role = roleStr != null ? Role.valueOf(roleStr) : Role.USER;
+            User userPrincipal = User.builder()
+                    .id(userId)
+                    .username(username)
+                    .role(role)
+                    .build();
+
+            UsernamePasswordAuthenticationToken auth =
+                    new UsernamePasswordAuthenticationToken(
+                            userPrincipal, null, userPrincipal.getAuthorities());
+            auth.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+            SecurityContextHolder.getContext().setAuthentication(auth);
         }
 
         filterChain.doFilter(request, response);

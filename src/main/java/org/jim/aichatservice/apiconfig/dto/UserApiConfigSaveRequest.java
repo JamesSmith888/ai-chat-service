@@ -11,8 +11,8 @@ import jakarta.validation.constraints.Size;
  */
 public record UserApiConfigSaveRequest(
         @NotBlank(message = "Provider is required")
-        @Pattern(regexp = "^(deepseek|openai|anthropic|custom)$",
-                 message = "Provider must be one of: deepseek, openai, anthropic, custom")
+        @Pattern(regexp = "^(deepseek|openai|anthropic|google|custom)$",
+                 message = "Provider must be one of: deepseek, openai, anthropic, google, custom")
         String provider,
 
         // Nullable on update — null/blank means "keep existing key"
@@ -26,5 +26,9 @@ public record UserApiConfigSaveRequest(
         String baseUrl,
 
         @Size(max = 100, message = "Display name must be at most 100 characters")
-        String displayName
+        String displayName,
+
+        // Vision capability flag derived from the selected model.
+        // When null the server retains the existing value (update path) or defaults to true (create path).
+        Boolean supportsVision
 ) {}

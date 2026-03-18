@@ -8,5 +8,6 @@ public record McpServerResponse(
         String name,
         String url,
         boolean enabled,
+        boolean requiresAuth,
         Instant createdAt
 ) {}

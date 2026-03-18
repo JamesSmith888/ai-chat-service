@@ -72,7 +72,7 @@ ai-chat-service/
 │   │   │   │   ├── ConversationService.java
 │   │   │   │   └── ConversationController.java
 │   │   │   ├── auth/                   # 认证域
-│   │   │   │   ├── AuthController.java # register / login / refresh / validate
+│   │   │   │   ├── AuthController.java # register / login / refresh / validate / delete-account
 │   │   │   │   ├── AuthService.java
 │   │   │   │   ├── TokenService.java
 │   │   │   │   ├── JwtFilter.java
@@ -84,7 +84,9 @@ ai-chat-service/
 │   │   │   │       ├── RegisterRequest.java
 │   │   │   │       ├── RefreshRequest.java
 │   │   │   │       ├── ValidateRequest.java   # 内部验证请求（空 body，通过 Header 传 JWT）
-│   │   │   │       └── ValidateResponse.java  # {userId, username, role}
+│   │   │   │       ├── ValidateResponse.java  # {userId, username, role}
+│   │   │   │       └── DeleteAccountRequest.java  # {password}
+
 │   │   │   ├── quota/                  # 匿名额度域
 │   │   │   │   ├── AnonymousQuota.java         # 实体（device_id → message_count）
 │   │   │   │   ├── AnonymousQuotaRepository.java
@@ -158,6 +160,8 @@ ai-chat-service/
 │   │           ├── V3__create_mcp_server_configs.sql
 │   │           └── V4__create_user_skills.sql
 │   │           └── V5__create_user_api_configs.sql
+│   │           └── V6__add_supports_vision_column.sql
+│   │           └── V7__add_mcp_requires_auth.sql
 │   └── test/
 │       └── java/org/jim/aichatservice/
 │           ├── user/
@@ -263,8 +267,8 @@ public record ApiResponse<T>(T data, String error, Instant timestamp) {
 
 | 端点 | 方法 | 鉴权 | 说明 |
 |---|---|---|---|
-| `/api/v1/mcp/servers/create` | POST | JWT | 创建一条 MCP 服务器配置 |
-| `/api/v1/mcp/servers/list` | POST | JWT | 查询当前用户所有配置 |
+| `/api/v1/mcp/servers/create` | POST | JWT | 创建一条 MCP 服务器配置（`requiresAuth` 可选，默认 false）|
+| `/api/v1/mcp/servers/list` | POST | JWT | 查询当前用户所有配置（含 `requiresAuth` 字段）|
 | `/api/v1/mcp/servers/delete` | POST | JWT | 删除指定配置（by id） |
 | `/api/v1/mcp/servers/toggle` | POST | JWT | 启用/禁用某条配置 |
 | `/api/v1/mcp/servers/import` | POST | JWT | 批量导入标准 JSON 格式（仅 HTTP 类型） |
@@ -275,6 +279,7 @@ public record ApiResponse<T>(T data, String error, Instant timestamp) {
 - 内部接口通过 `Authorization: Bearer <internal_jwt>` + `X-User-Id` header 鉴权
 - MCP 仅支持 Streamable HTTP transport（移动端用户无法运行本地命令）
 - `mcp_server_configs` 表有 `(user_id, name)` 唯一约束，重名时 create 抛 400
+- `requiresAuth` 默认 `false`；`true` 时 Python 将该服务器的 tool prefix 加入授权必需集合，Agent 调用工具前需先通过 `request_authorization` 取得用户同意
 
 ### Skills API（用户 Agent Skills）
 
@@ -305,6 +310,8 @@ public record ApiResponse<T>(T data, String error, Instant timestamp) {
 | `/api/v1/apiconfig/internal/flag-needs-update` | POST | 内部 JWT | Python 专用：将激活配置的 `needs_update` 设为 true（API Key 被 provider 拒绝时调用） |
 
 - `user_api_configs` 表有 `(user_id, provider)` 唯一约束，同一供应商只能有一条配置；save 时先 upsert（更新已有或新建）再激活
+- 支持的供应商：`deepseek`、`openai`、`anthropic`、`google`、`custom`
+- `supportsVision` 可选 Boolean 字段：创建时默认 true，更新时 null 表示保留原值
 - API Key 使用 `AesBytesEncryptor`（AES-256-GCM，12-byte 随机 IV）加密存储；密钥来自 `apikey.encryption.secret`（Base64 32-byte，对应环境变量 `API_KEY_ENCRYPTION_SECRET`）
 - `needsUpdate = true` 时 Flutter 客户端在配置列表及聊天界面显示告警 banner，提醒用户更新 API Key
 - 内部接口通过 `Authorization: Bearer <internal_jwt>` + `X-User-Id` header 鉴权（与 MCP/Skills 内部接口模式一致）
@@ -344,7 +351,7 @@ public class XxxController {
 ### 数据库迁移
 
 所有 Schema 变更必须通过 Flyway 脚本管理，命名规范：`V{版本}__{描述}.sql`。
-JPA 实体注解中 `spring.jpa.hibernate.ddl-auto` 在生产环境必须设置为 `validate`，开发环境当前使用 `update`（`application.yml`）。
+JPA 实体注解中 `spring.jpa.hibernate.ddl-auto` 在生产环境必须设置为 `validate`，开发环境也使用 `validate`（`application.yml`）。所有 Schema 变更统一由 Flyway 管理，Hibernate 只做校验。
 
 ### 错误处理
 

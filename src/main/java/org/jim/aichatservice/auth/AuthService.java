@@ -102,4 +102,16 @@ public class AuthService {
         log.info("Token validated, userId={} username={}", userId, username);
         return new ValidateResponse(userId, username, role);
     }
+
+    @Transactional
+    public void deleteAccount(User user, String password) {
+        if (!passwordEncoder.matches(password, user.getPassword())) {
+            log.warn("Delete account failed, invalid password, userId={}", user.getId());
+            throw new UnauthorizedException("Invalid password");
+        }
+        // All related rows (refresh_tokens, mcp_server_configs, user_skills,
+        // user_api_configs) are removed automatically via ON DELETE CASCADE.
+        userRepository.delete(user);
+        log.info("Account deleted, userId={} username={}", user.getId(), user.getUsername());
+    }
 }

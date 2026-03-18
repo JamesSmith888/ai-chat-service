@@ -58,6 +58,7 @@ public class UserApiConfigService {
                     .model(request.model())
                     .baseUrl(request.baseUrl())
                     .displayName(request.displayName())
+                    .supportsVision(request.supportsVision() != null ? request.supportsVision() : true)
                     .build();
         } else {
             // Update: null/blank apiKey means keep existing encrypted key
@@ -69,6 +70,9 @@ public class UserApiConfigService {
             config.setBaseUrl(request.baseUrl());
             config.setDisplayName(request.displayName());
             config.setNeedsUpdate(false);
+            if (request.supportsVision() != null) {
+                config.setSupportsVision(request.supportsVision());
+            }
             config.setUpdatedAt(Instant.now());
         }
 
@@ -153,7 +157,8 @@ public class UserApiConfigService {
                         c.getProvider(),
                         encryptor.decrypt(c.getEncryptedApiKey()),   // plaintext for Python
                         c.getModel(),
-                        c.getBaseUrl()
+                        c.getBaseUrl(),
+                        c.isSupportsVision()
                 ))
                 .orElse(null);
     }
@@ -201,6 +206,7 @@ public class UserApiConfigService {
                 config.getDisplayName(),
                 config.isActive(),
                 config.isNeedsUpdate(),
+                config.isSupportsVision(),
                 config.getCreatedAt(),
                 config.getUpdatedAt()
         );

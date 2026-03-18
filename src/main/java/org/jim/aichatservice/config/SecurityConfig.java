@@ -33,6 +33,8 @@ public class SecurityConfig {
             .csrf(AbstractHttpConfigurer::disable)
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
+                // Requires a valid user JWT — must appear before the auth/** wildcard
+                .requestMatchers("/api/v1/auth/delete-account").authenticated()
                 // Public: register / login / refresh
                 .requestMatchers("/api/v1/auth/**").permitAll()
                 // Public: anonymous quota (device-based, no user JWT)

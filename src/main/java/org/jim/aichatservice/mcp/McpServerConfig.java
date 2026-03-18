@@ -40,6 +40,16 @@ public class McpServerConfig {
     @Builder.Default
     private boolean enabled = true;
 
+    /**
+     * When {@code true}, the AI agent must call {@code request_authorization}
+     * and receive explicit user approval before using any tool from this
+     * server.  Defaults to {@code false} (tools execute immediately).
+     */
+    @Setter
+    @Column(name = "requires_auth", nullable = false, columnDefinition = "boolean default false")
+    @Builder.Default
+    private boolean requiresAuth = false;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     @Builder.Default
     private Instant createdAt = Instant.now();

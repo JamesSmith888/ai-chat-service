@@ -5,7 +5,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jim.aichatservice.auth.dto.*;
 import org.jim.aichatservice.common.ApiResponse;
+import org.jim.aichatservice.user.User;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 @Slf4j
@@ -45,5 +47,13 @@ public class AuthController {
                 : authorizationHeader;
         ValidateResponse response = authService.validate(token);
         return ResponseEntity.ok(ApiResponse.ok(response));
+    }
+
+    @PostMapping("/delete-account")
+    public ResponseEntity<ApiResponse<Void>> deleteAccount(
+            @AuthenticationPrincipal User user,
+            @RequestBody @Valid DeleteAccountRequest request) {
+        authService.deleteAccount(user, request.password());
+        return ResponseEntity.ok(ApiResponse.ok(null));
     }
 }

@@ -14,8 +14,7 @@ spring:
     open-in-view: false
 
   flyway:
-    enabled: true
-    locations: classpath:db/migration
+    enabled: false
 
 jwt:
   secret: ${JWT_SECRET}
