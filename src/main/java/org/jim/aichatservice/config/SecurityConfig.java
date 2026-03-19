@@ -55,6 +55,15 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/memory/internal/**").permitAll()
                 // Protected: memory user-facing endpoints require a valid user JWT
                 .requestMatchers("/api/v1/memory/**").authenticated()
+                // Marketplace admin: requires ADMIN role
+                .requestMatchers("/api/v1/marketplace/admin/**").hasRole("ADMIN")
+                // Marketplace transactional actions: install / uninstall / rate — require JWT
+                .requestMatchers(
+                        "/api/v1/marketplace/install",
+                        "/api/v1/marketplace/uninstall",
+                        "/api/v1/marketplace/rate").authenticated()
+                // Marketplace browse endpoints: open to anonymous users
+                .requestMatchers("/api/v1/marketplace/**").permitAll()
                 // Everything else is open for now (chat uses its own Python-side auth)
                 .anyRequest().permitAll()
             )

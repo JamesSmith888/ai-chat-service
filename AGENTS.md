@@ -163,6 +163,7 @@ ai-chat-service/
 │   │           └── V6__add_supports_vision_column.sql
 │   │           └── V7__add_mcp_requires_auth.sql
 │   │           └── V8__create_user_memories.sql
+│   │           └── V9__create_marketplace_tables.sql
 │   └── test/
 │       └── java/org/jim/aichatservice/
 │           ├── user/
@@ -471,6 +472,41 @@ anyRequest                → permitAll()    # 其余接口暂时开放（后续
 - **Schema**：`V8__create_user_memories.sql`，唯一约束 `(user_id, memory_type, namespace, mem_key)`
 - **SecurityConfig**：`/api/v1/memory/internal/**` → `permitAll()`（内部 JWT 在 Controller 校验），`/api/v1/memory/**` → `authenticated()`
 - **JwtFilter 豁免**：`/api/v1/memory/internal/`
+
+---
+
+### Marketplace API（扩展市场）
+
+| 端点 | 方法 | 鉴权 | 说明 |
+|---|---|---|---|
+| `/api/v1/marketplace/list` | POST | 无 | 分页列出扩展（支持 itemType/categoryId/keyword/sortBy 过滤）|
+| `/api/v1/marketplace/featured` | POST | 无 | 返回精选推荐（最多 10 条）|
+| `/api/v1/marketplace/categories` | POST | 无 | 返回所有分类（可按 itemType 过滤）|
+| `/api/v1/marketplace/detail` | POST | 无（已登录返回用户状态） | 返回扩展详情；已登录时附带 `installed`/`userRating` 字段 |
+| `/api/v1/marketplace/registries` | POST | 无 | 返回第三方市场注册表列表 |
+| `/api/v1/marketplace/install` | POST | JWT | 一键安装扩展（委托给 McpServerConfigService 或 UserSkillService）|
+| `/api/v1/marketplace/uninstall` | POST | JWT | 取消追踪安装记录（不删除用户已配置的 MCP/Skill）|
+| `/api/v1/marketplace/rate` | POST | JWT | 提交或更新评分（1–5），原子更新 ratingSum/ratingCount |
+| `/api/v1/marketplace/admin/items/create` | POST | ADMIN JWT | 创建市场条目 |
+| `/api/v1/marketplace/admin/items/update` | POST | ADMIN JWT | 更新市场条目 |
+| `/api/v1/marketplace/admin/items/delete` | POST | ADMIN JWT | 删除市场条目 |
+| `/api/v1/marketplace/admin/categories/create` | POST | ADMIN JWT | 创建分类 |
+| `/api/v1/marketplace/admin/categories/update` | POST | ADMIN JWT | 更新分类 |
+| `/api/v1/marketplace/admin/categories/delete` | POST | ADMIN JWT | 删除分类 |
+| `/api/v1/marketplace/admin/registries/create` | POST | ADMIN JWT | 创建第三方市场注册表 |
+| `/api/v1/marketplace/admin/registries/update` | POST | ADMIN JWT | 更新第三方市场注册表 |
+| `/api/v1/marketplace/admin/registries/delete` | POST | ADMIN JWT | 删除第三方市场注册表 |
+
+- `itemType`：`'MCP'` 或 `'SKILL'`，存储为 VARCHAR，不使用数据库 ENUM
+- `status`：`'ACTIVE'` 或 `'INACTIVE'`，发布状态控制；list/detail 接口仅返回 `ACTIVE` 条目
+- 分类存 5 张表：`marketplace_categories`、`marketplace_items`、`marketplace_ratings`、`marketplace_installs`、`marketplace_registries`（V9 Flyway 迁移）
+- tags 以逗号分隔的 `VARCHAR(500)` 存储，Service 层解析为 `List<String>` 返回给客户端
+- `installCount`/`ratingSum`/`ratingCount` 为非规范化计数，使用 `@Modifying @Query` 原子更新，避免行锁竞争
+- `MarketplaceInstall` 表有 `(user_id, item_id)` 唯一约束，防止重复安装计数
+- `MarketplaceRating` 表有 `(user_id, item_id)` 唯一约束，评分为 upsert 语义
+- `SecurityConfig`：`/api/v1/marketplace/admin/**` → `hasRole("ADMIN")`；`install`/`uninstall`/`rate` → `authenticated()`；其余 `browse` 端点 → `permitAll()`
+- 安装逻辑：委托给已有 `McpServerConfigService.create()` / `UserSkillService.create()`，复用校验逻辑
+- Seed 数据（V9 脚本）：9 个内置分类 + 3 个第三方注册表（Smithery、Glama、mcp.run）
 
 ---
 
