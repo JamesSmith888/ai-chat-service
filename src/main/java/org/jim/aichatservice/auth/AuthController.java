@@ -49,6 +49,14 @@ public class AuthController {
         return ResponseEntity.ok(ApiResponse.ok(response));
     }
 
+    @PostMapping("/change-password")
+    public ResponseEntity<ApiResponse<Void>> changePassword(
+            @AuthenticationPrincipal User user,
+            @RequestBody @Valid ChangePasswordRequest request) {
+        authService.changePassword(user, request);
+        return ResponseEntity.ok(ApiResponse.ok(null));
+    }
+
     @PostMapping("/delete-account")
     public ResponseEntity<ApiResponse<Void>> deleteAccount(
             @AuthenticationPrincipal User user,

@@ -12,6 +12,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
+
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -101,6 +103,21 @@ public class AuthService {
         String role = tokenService.extractRole(accessToken);
         log.info("Token validated, userId={} username={}", userId, username);
         return new ValidateResponse(userId, username, role);
+    }
+
+    @Transactional
+    public void changePassword(User user, ChangePasswordRequest request) {
+        if (!passwordEncoder.matches(request.currentPassword(), user.getPassword())) {
+            log.warn("Change password failed, invalid current password, userId={}", user.getId());
+            throw new UnauthorizedException("Current password is incorrect");
+        }
+        userRepository.updatePassword(
+                user.getId(),
+                passwordEncoder.encode(request.newPassword()),
+                Instant.now());
+        // Revoke all refresh tokens so other sessions must re-authenticate.
+        refreshTokenRepository.revokeAllByUserId(user.getId());
+        log.info("Password changed, userId={}", user.getId());
     }
 
     @Transactional

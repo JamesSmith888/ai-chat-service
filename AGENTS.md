@@ -72,7 +72,7 @@ ai-chat-service/
 │   │   │   │   ├── ConversationService.java
 │   │   │   │   └── ConversationController.java
 │   │   │   ├── auth/                   # 认证域
-│   │   │   │   ├── AuthController.java # register / login / refresh / validate / delete-account
+│   │   │   │   ├── AuthController.java # register / login / refresh / validate / change-password / delete-account
 │   │   │   │   ├── AuthService.java
 │   │   │   │   ├── TokenService.java
 │   │   │   │   ├── JwtFilter.java
@@ -162,6 +162,7 @@ ai-chat-service/
 │   │           └── V5__create_user_api_configs.sql
 │   │           └── V6__add_supports_vision_column.sql
 │   │           └── V7__add_mcp_requires_auth.sql
+│   │           └── V8__create_user_memories.sql
 │   └── test/
 │       └── java/org/jim/aichatservice/
 │           ├── user/
@@ -250,6 +251,21 @@ public record ApiResponse<T>(T data, String error, Instant timestamp) {
 ```
 
 - HTTP 200 成功，201 创建成功，4xx 客户端错误，5xx 服务端错误
+
+### Auth API（认证）
+
+| 端点 | 方法 | 鉴权 | 说明 |
+|---|---|---|---|
+| `/api/v1/auth/register` | POST | 无 | 注册并签发 JWT |
+| `/api/v1/auth/login` | POST | 无 | 登录并签发 JWT |
+| `/api/v1/auth/refresh` | POST | 无 | 用 refresh token 换取新 access token |
+| `/api/v1/auth/validate` | POST | JWT（Header） | Python 内部校验 JWT 有效性，返回 `{userId, username, role}` |
+| `/api/v1/auth/change-password` | POST | JWT | 修改密码：校验 `currentPassword`，更新哈希，**吊销该用户所有 refresh token** |
+| `/api/v1/auth/delete-account` | POST | JWT | 永久删除账号（需 `password` 确认），级联删除所有关联数据 |
+
+- `change-password` 请求体：`{currentPassword, newPassword}`（newPassword ≥ 8 字符）
+- 密码更新后其他设备的 refresh token 全部失效，下次刷新时由客户端 `AuthInterceptor` 自动退出
+- `delete-account` 级联删除：`refresh_tokens`、`mcp_server_configs`、`user_skills`、`user_api_configs`（`ON DELETE CASCADE`）
 
 ### Quota API（匿名额度）
 
@@ -427,11 +443,34 @@ anyRequest                → permitAll()    # 其余接口暂时开放（后续
 - `authenticationEntryPoint` 统一返回 `ApiResponse.error("Authentication required")`（JSON 格式，HTTP 401），不返回 HTML 重定向
 - **禁止在 Service 层抛出 `UnauthorizedException` 来替代过滤器层的鉴权**；`UnauthorizedException` 仅用于业务性鉴权失败（如内部 JWT 校验、密码错误）
 - Controller 方法通过 `@AuthenticationPrincipal User user` 获取当前用户；此时 `user` 必然非 null（由过滤器保证），无需额外 null 检查
+- **`JwtFilter.shouldNotFilter`** 豁免路径：`/api/v1/mcp/internal/**`、`/api/v1/skills/internal/**`、`/api/v1/apiconfig/internal/**`、**`/api/v1/memory/internal/**`**
 
 #### 前端对接约定
 
 - Java 返回 401 时，Flutter 的 `AuthInterceptor` 自动用 refresh token 续签，续签成功后重试原请求
 - 续签失败则清除所有本地 token，用户状态变为未登录
+
+---
+
+### Memory API（用户长期记忆）
+
+| 端点 | 方法 | 鉴权 | 说明 |
+|---|---|---|---|
+| `/api/v1/memory/list` | POST | JWT | 列出当前用户的所有记忆（可选 `memoryType` 过滤）|
+| `/api/v1/memory/delete` | POST | JWT | 按 UUID 删除单条记忆 |
+| `/api/v1/memory/clear` | POST | JWT | 清除当前用户的所有记忆 |
+| `/api/v1/memory/internal/put` | POST | 内部 JWT | Python 写入/更新记忆（含向量 embedding）|
+| `/api/v1/memory/internal/get` | POST | 内部 JWT | Python 精确查询单条记忆 |
+| `/api/v1/memory/internal/search` | POST | 内部 JWT | Python 三层检索（向量→关键字→最近）|
+| `/api/v1/memory/internal/list` | POST | 内部 JWT | Python 列出某类型记忆 |
+| `/api/v1/memory/internal/delete` | POST | 内部 JWT | Python 删除指定键记忆 |
+
+- **5 种记忆类型**：`profile`（单例 merge）、`note`（集合 insert）、`episodic`（时间线事件）、`procedural`（行为规则，`ProfileMemoryNotifier` 合并写入）、`summary`（每个 thread 一条摘要）
+- **容量限制**：notes ≤ 500、episodic ≤ 200、procedural ≤ 50；超限时驱逐最旧条目
+- **Embedding**：存储为 `float8[]` 原生数组（不依赖 pgvector 扩展），`embedding_dims INT` 列过滤维度不匹配的查询；相似度通过 PL/pgSQL `cosine_similarity(float8[], float8[])` 函数计算
+- **Schema**：`V8__create_user_memories.sql`，唯一约束 `(user_id, memory_type, namespace, mem_key)`
+- **SecurityConfig**：`/api/v1/memory/internal/**` → `permitAll()`（内部 JWT 在 Controller 校验），`/api/v1/memory/**` → `authenticated()`
+- **JwtFilter 豁免**：`/api/v1/memory/internal/`
 
 ---
 

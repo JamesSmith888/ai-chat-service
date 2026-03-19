@@ -51,6 +51,10 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/apiconfig/internal/**").permitAll()
                 // Protected: API config user-facing endpoints require a valid user JWT
                 .requestMatchers("/api/v1/apiconfig/**").authenticated()
+                // Internal: memory read/write for the Python agent (validated by internal JWT inside the controller)
+                .requestMatchers("/api/v1/memory/internal/**").permitAll()
+                // Protected: memory user-facing endpoints require a valid user JWT
+                .requestMatchers("/api/v1/memory/**").authenticated()
                 // Everything else is open for now (chat uses its own Python-side auth)
                 .anyRequest().permitAll()
             )
