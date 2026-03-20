@@ -19,14 +19,27 @@ public class UserApiConfigController {
     private final UserApiConfigService apiConfigService;
 
     /**
-     * Save (upsert) an API config for the given provider.
-     * The saved config is automatically set as active.
+     * Create a new API key configuration.
+     * The new config is NOT auto-activated — use {@code /activate} separately.
      */
-    @PostMapping("/save")
-    public ResponseEntity<ApiResponse<UserApiConfigResponse>> save(
+    @PostMapping("/create")
+    public ResponseEntity<ApiResponse<UserApiConfigResponse>> create(
             @AuthenticationPrincipal User user,
-            @RequestBody @Valid UserApiConfigSaveRequest request) {
-        UserApiConfigResponse response = apiConfigService.save(user, request);
+            @RequestBody @Valid UserApiConfigCreateRequest request) {
+        UserApiConfigResponse response = apiConfigService.create(user, request);
+        return ResponseEntity.status(201).body(ApiResponse.ok(response));
+    }
+
+    /**
+     * Update an existing API key configuration by ID.
+     * Null fields are ignored (keep existing values).
+     * Does NOT change the active state — use {@code /activate} for that.
+     */
+    @PostMapping("/update")
+    public ResponseEntity<ApiResponse<UserApiConfigResponse>> update(
+            @AuthenticationPrincipal User user,
+            @RequestBody @Valid UserApiConfigUpdateRequest request) {
+        UserApiConfigResponse response = apiConfigService.update(user, request);
         return ResponseEntity.ok(ApiResponse.ok(response));
     }
 

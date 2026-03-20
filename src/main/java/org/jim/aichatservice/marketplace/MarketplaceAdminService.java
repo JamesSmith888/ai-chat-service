@@ -179,7 +179,7 @@ public class MarketplaceAdminService {
 
     private MarketplaceCategoryResponse toCategoryResponse(MarketplaceCategory c) {
         return new MarketplaceCategoryResponse(c.getId(), c.getSlug(),
-                c.getDisplayName(), c.getDescription(), c.getIcon());
+                c.getDisplayName(), c.getDescription(), c.getIcon(), c.getItemType());
     }
 
     private MarketplaceRegistryResponse toRegistryResponse(MarketplaceRegistry r) {

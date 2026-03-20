@@ -61,7 +61,8 @@ public class SecurityConfig {
                 .requestMatchers(
                         "/api/v1/marketplace/install",
                         "/api/v1/marketplace/uninstall",
-                        "/api/v1/marketplace/rate").authenticated()
+                        "/api/v1/marketplace/rate",
+                        "/api/v1/marketplace/my-installs").authenticated()
                 // Marketplace browse endpoints: open to anonymous users
                 .requestMatchers("/api/v1/marketplace/**").permitAll()
                 // Everything else is open for now (chat uses its own Python-side auth)

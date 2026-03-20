@@ -13,13 +13,9 @@ public interface UserApiConfigRepository extends JpaRepository<UserApiConfig, UU
 
     List<UserApiConfig> findAllByUserIdOrderByCreatedAtAsc(Long userId);
 
-    Optional<UserApiConfig> findByUserIdAndProvider(Long userId, String provider);
-
     Optional<UserApiConfig> findByIdAndUserId(UUID id, Long userId);
 
     Optional<UserApiConfig> findByUserIdAndActiveTrue(Long userId);
-
-    boolean existsByUserIdAndProvider(Long userId, String provider);
 
     /** Bulk-deactivate all configs for a user before activating the target. */
     @Modifying

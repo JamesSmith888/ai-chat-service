@@ -75,7 +75,7 @@ public class MarketplaceService {
         List<MarketplaceCategoryResponse> result = categories.stream()
                 .map(c -> new MarketplaceCategoryResponse(
                         c.getId(), c.getSlug(), c.getDisplayName(),
-                        c.getDescription(), c.getIcon()))
+                        c.getDescription(), c.getIcon(), c.getItemType()))
                 .toList();
         return new MarketplaceCategoriesResponse(result);
     }
@@ -111,6 +111,15 @@ public class MarketplaceService {
                         r.getUrl(), r.getIconUrl(), r.getRegistryType()))
                 .toList();
         return new MarketplaceRegistriesResponse(result);
+    }
+
+    @Transactional(readOnly = true)
+    public MarketplaceMyInstallsResponse getMyInstalls(User user) {
+        List<String> itemIds = installRepository.findItemIdsByUserId(user.getId())
+                .stream()
+                .map(java.util.UUID::toString)
+                .toList();
+        return new MarketplaceMyInstallsResponse(itemIds);
     }
 
     // ── User actions ──────────────────────────────────────────────────────

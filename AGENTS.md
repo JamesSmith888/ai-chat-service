@@ -132,13 +132,15 @@ ai-chat-service/
 │   │   │   │   ├── crypto/
 │   │   │   │   │   ├── ApiKeyEncryptionConfig.java  # AES-256-GCM AesBytesEncryptor Bean
 │   │   │   │   │   └── ApiKeyEncryptor.java         # encrypt/decrypt/mask 封装
-│   │   │   │   ├── UserApiConfig.java              # 实体（user_id → provider + encryptedApiKey + model + baseUrl + active + needsUpdate）
+│   │   │   │   ├── UserApiConfig.java              # 实体（user_id → provider + encryptedApiKey + label + model + baseUrl + active + needsUpdate）
 │   │   │   │   ├── UserApiConfigRepository.java
 │   │   │   │   ├── UserApiConfigService.java        # CRUD + 加密 + @Async 触发 Python 缓存失效
-│   │   │   │   ├── UserApiConfigController.java     # 用户端：/save /list /activate /delete /active
-│   │   │   │   ├── UserApiConfigInternalController.java # Python 内部：/internal/active /internal/flag-needs-update
+│   │   │   │   ├── UserApiConfigController.java     # 用户端：/create /update /list /activate /delete /active
+│   │   │   │   ├── UserApiConfigInternalController.java # Python 内部：/internal/active /internal/by-id /internal/flag-needs-update
 │   │   │   │   └── dto/
-│   │   │   │       ├── UserApiConfigSaveRequest.java
+│   │   │   │       ├── UserApiConfigCreateRequest.java
+│   │   │   │       ├── UserApiConfigUpdateRequest.java
+│   │   │   │       ├── UserApiConfigByIdRequest.java
 │   │   │   │       ├── UserApiConfigActivateRequest.java
 │   │   │   │       ├── UserApiConfigDeleteRequest.java
 │   │   │   │       ├── UserApiConfigResponse.java
@@ -164,6 +166,9 @@ ai-chat-service/
 │   │           └── V7__add_mcp_requires_auth.sql
 │   │           └── V8__create_user_memories.sql
 │   │           └── V9__create_marketplace_tables.sql
+│   │           └── V10__multi_apikey_per_provider.sql
+    └── V11__add_amap_navigation_market_items.sql  # 扩展市场：高德导航 Skill seed 数据
+│   │           └── V11__add_amap_navigation_market_items.sql
 │   └── test/
 │       └── java/org/jim/aichatservice/
 │           ├── user/
@@ -318,15 +323,17 @@ public record ApiResponse<T>(T data, String error, Instant timestamp) {
 
 | 端点 | 方法 | 鉴权 | 说明 |
 |---|---|---|---|
-| `/api/v1/apiconfig/save` | POST | JWT | 创建或更新某供应商的 API Key 配置，保存后自动激活（取消其他配置的激活状态，异步触发 Python 缓存失效） |
+| `/api/v1/apiconfig/create` | POST | JWT | 新建一条 API Key 配置（不自动激活；同一供应商可创建多条；保存后异步触发 Python 缓存失效） |
+| `/api/v1/apiconfig/update` | POST | JWT | 按 id 更新配置（null 字段保留原值，不影响激活状态） |
 | `/api/v1/apiconfig/list` | POST | JWT | 查询当前用户所有 API Key 配置（返回脱敏 key，不返回明文） |
 | `/api/v1/apiconfig/activate` | POST | JWT | 激活指定配置（by id），其余自动取消激活 |
 | `/api/v1/apiconfig/delete` | POST | JWT | 删除指定配置（by id） |
 | `/api/v1/apiconfig/active` | POST | JWT | 返回当前用户激活的配置（by JWT 获取 userId，脱敏） |
 | `/api/v1/apiconfig/internal/active` | POST | 内部 JWT | Python 专用：返回激活配置的**明文 API Key**（含 provider/model/baseUrl） |
+| `/api/v1/apiconfig/internal/by-id` | POST | 内部 JWT | Python 专用：按 configId 返回指定配置的明文（校验所有权），用于会话级 API Key 覆盖 |
 | `/api/v1/apiconfig/internal/flag-needs-update` | POST | 内部 JWT | Python 专用：将激活配置的 `needs_update` 设为 true（API Key 被 provider 拒绝时调用） |
 
-- `user_api_configs` 表有 `(user_id, provider)` 唯一约束，同一供应商只能有一条配置；save 时先 upsert（更新已有或新建）再激活
+- `user_api_configs` 表**无** `(user_id, provider)` 唯一约束，同一供应商可创建多条配置；`active` 标志选定当前启用项；V10 迁移已删除旧约束并将 `display_name` 重命名为 `label`
 - 支持的供应商：`deepseek`、`openai`、`anthropic`、`google`、`custom`
 - `supportsVision` 可选 Boolean 字段：创建时默认 true，更新时 null 表示保留原值
 - API Key 使用 `AesBytesEncryptor`（AES-256-GCM，12-byte 随机 IV）加密存储；密钥来自 `apikey.encryption.secret`（Base64 32-byte，对应环境变量 `API_KEY_ENCRYPTION_SECRET`）

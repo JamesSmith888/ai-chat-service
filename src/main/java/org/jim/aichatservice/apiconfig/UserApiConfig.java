@@ -10,12 +10,14 @@ import java.util.UUID;
 /**
  * JPA entity for a user's LLM provider API key configuration.
  * The API key is stored AES-256-GCM encrypted via {@link org.jim.aichatservice.apiconfig.crypto.ApiKeyEncryptor}.
+ *
+ * <p>Since V10 there is no unique constraint on (user_id, provider) — users may
+ * configure multiple keys for the same provider (e.g. work vs personal).
+ * Exactly one config per user may have {@code active = true} at any time;
+ * that invariant is enforced by the service layer.
  */
 @Entity
-@Table(
-    name = "user_api_configs",
-    uniqueConstraints = @UniqueConstraint(columnNames = {"user_id", "provider"})
-)
+@Table(name = "user_api_configs")
 @Getter
 @Builder
 @NoArgsConstructor
@@ -50,10 +52,15 @@ public class UserApiConfig {
     @Column(name = "base_url", length = 500)
     private String baseUrl;
 
-    /** Friendly label for the configuration, required for the 'custom' provider. */
+    /**
+     * Optional user-supplied label to distinguish multiple keys for the same
+     * provider (e.g. "工作账号", "personal").  When blank the UI falls back to
+     * displaying the masked key suffix.  Previously called {@code display_name};
+     * renamed in V10 so it applies to all providers, not just 'custom'.
+     */
     @Setter
-    @Column(name = "display_name", length = 100)
-    private String displayName;
+    @Column(name = "label", length = 100)
+    private String label;
 
     /** Whether this is the currently active configuration for the user. */
     @Setter

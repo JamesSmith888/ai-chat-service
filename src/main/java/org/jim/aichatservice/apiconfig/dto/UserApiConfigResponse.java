@@ -13,7 +13,8 @@ public record UserApiConfigResponse(
         String maskedApiKey,
         String model,
         String baseUrl,
-        String displayName,
+        /** Optional human-readable label set by the user (may be null). */
+        String label,
         boolean active,
         boolean needsUpdate,
         boolean supportsVision,

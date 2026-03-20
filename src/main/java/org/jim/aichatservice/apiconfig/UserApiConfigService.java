@@ -20,7 +20,6 @@ import org.springframework.web.client.RestClientException;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
-
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -36,59 +35,70 @@ public class UserApiConfigService {
     private String agentServiceUrl;
 
     /**
-     * Save (upsert) an API config for the given provider.
-     * If one already exists for this provider, it is overwritten.
-     * The saved config is automatically activated and all others deactivated.
+     * Create a new API key configuration for the user.
+     *
+     * <p>Unlike the old {@code /save} endpoint this is a pure INSERT — it never
+     * overwrites an existing record.  The new config starts inactive; call
+     * {@link #activate} to make it the active key for a conversation.
+     *
+     * <p>Multiple keys for the same provider are allowed since V10.
      */
     @Transactional
-    public UserApiConfigResponse save(User user, UserApiConfigSaveRequest request) {
-        UserApiConfig config = repository.findByUserIdAndProvider(user.getId(), request.provider())
-                .orElse(null);
-
-        if (config == null) {
-            // New config: API key is mandatory
-            if (!StringUtils.hasText(request.apiKey())) {
-                throw new BadRequestException("API key is required for new configurations");
-            }
-            String encryptedKey = encryptor.encrypt(request.apiKey());
-            config = UserApiConfig.builder()
-                    .user(user)
-                    .provider(request.provider())
-                    .encryptedApiKey(encryptedKey)
-                    .model(request.model())
-                    .baseUrl(request.baseUrl())
-                    .displayName(request.displayName())
-                    .supportsVision(request.supportsVision() != null ? request.supportsVision() : true)
-                    .build();
-        } else {
-            // Update: null/blank apiKey means keep existing encrypted key
-            String encryptedKey = StringUtils.hasText(request.apiKey())
-                    ? encryptor.encrypt(request.apiKey())
-                    : config.getEncryptedApiKey();
-            config.setEncryptedApiKey(encryptedKey);
-            config.setModel(request.model());
-            config.setBaseUrl(request.baseUrl());
-            config.setDisplayName(request.displayName());
-            config.setNeedsUpdate(false);
-            if (request.supportsVision() != null) {
-                config.setSupportsVision(request.supportsVision());
-            }
-            config.setUpdatedAt(Instant.now());
-        }
-
-        // Deactivate all, then activate the saved config
-        repository.deactivateAllByUserId(user.getId());
-        config.setActive(true);
+    public UserApiConfigResponse create(User user, UserApiConfigCreateRequest request) {
+        String encryptedKey = encryptor.encrypt(request.apiKey());
+        UserApiConfig config = UserApiConfig.builder()
+                .user(user)
+                .provider(request.provider())
+                .encryptedApiKey(encryptedKey)
+                .model(request.model())
+                .baseUrl(request.baseUrl())
+                .label(request.label())
+                .supportsVision(request.supportsVision() != null ? request.supportsVision() : true)
+                .active(false) // must be explicitly activated — no auto-activate
+                .build();
         config = repository.save(config);
+        log.info("api config created, userId={} provider={} id={}", user.getId(), request.provider(), config.getId());
+        return toResponse(config);
+    }
 
-        log.info("api config saved, userId={} provider={} id={}", user.getId(), request.provider(), config.getId());
-        UserApiConfigResponse response = toResponse(config);
+    /**
+     * Update an existing API key configuration by ID.
+     *
+     * <p>Only the fields present in the request are modified.  {@code null}
+     * values are ignored (keep existing).  The {@code active} state is NOT
+     * changed here; use {@link #activate} / {@link #deactivateAll} instead.
+     */
+    @Transactional
+    public UserApiConfigResponse update(User user, UserApiConfigUpdateRequest request) {
+        UserApiConfig config = repository.findByIdAndUserId(request.id(), user.getId())
+                .orElseThrow(() -> new BadRequestException("API config not found"));
 
-        // Invalidate the Python cache asynchronously so the next chat request
-        // uses the new key without waiting for TTL expiry.
+        // API key: null or blank → keep existing
+        if (StringUtils.hasText(request.apiKey())) {
+            config.setEncryptedApiKey(encryptor.encrypt(request.apiKey()));
+            config.setNeedsUpdate(false); // new key clears the flag
+        }
+        if (request.model() != null) {
+            config.setModel(request.model());
+        }
+        // baseUrl: null means "don't change"; send empty string to explicitly clear it.
+        if (request.baseUrl() != null) {
+            config.setBaseUrl(request.baseUrl().isBlank() ? null : request.baseUrl());
+        }
+        // label: null means "don't change"; send empty string to explicitly clear it.
+        if (request.label() != null) {
+            config.setLabel(request.label().isBlank() ? null : request.label());
+        }
+        if (request.supportsVision() != null) {
+            config.setSupportsVision(request.supportsVision());
+        }
+        config.setUpdatedAt(Instant.now());
+        config = repository.save(config);
+        log.info("api config updated, userId={} id={} provider={}", user.getId(), config.getId(), config.getProvider());
+
+        // Invalidate Python cache so the next chat request sees the updated key/model.
         invalidatePythonCacheAsync(String.valueOf(user.getId()));
-
-        return response;
+        return toResponse(config);
     }
 
     @Transactional(readOnly = true)
@@ -115,7 +125,11 @@ public class UserApiConfigService {
         config = repository.save(config);
 
         log.info("api config activated, userId={} id={} provider={}", user.getId(), config.getId(), config.getProvider());
-        return toResponse(config);
+        UserApiConfigResponse response = toResponse(config);
+
+        invalidatePythonCacheAsync(String.valueOf(user.getId()));
+
+        return response;
     }
 
     /**
@@ -154,8 +168,32 @@ public class UserApiConfigService {
     public UserApiConfigInternalResponse getActiveForInternal(Long userId) {
         return repository.findByUserIdAndActiveTrue(userId)
                 .map(c -> new UserApiConfigInternalResponse(
+                        c.getId(),
                         c.getProvider(),
                         encryptor.decrypt(c.getEncryptedApiKey()),   // plaintext for Python
+                        c.getModel(),
+                        c.getBaseUrl(),
+                        c.isSupportsVision()
+                ))
+                .orElse(null);
+    }
+
+    /**
+     * Returns the decrypted config for a specific config ID.
+     *
+     * <p>Called by the Python agent when the Flutter client sends a
+     * {@code config_id} in the chat request (per-conversation key selection).
+     * Ownership is enforced: the config must belong to {@code userId}.
+     *
+     * @return null  if not found or does not belong to the user
+     */
+    @Transactional(readOnly = true)
+    public UserApiConfigInternalResponse getByIdForInternal(Long userId, UUID configId) {
+        return repository.findByIdAndUserId(configId, userId)
+                .map(c -> new UserApiConfigInternalResponse(
+                        c.getId(),
+                        c.getProvider(),
+                        encryptor.decrypt(c.getEncryptedApiKey()),
                         c.getModel(),
                         c.getBaseUrl(),
                         c.isSupportsVision()
@@ -203,7 +241,7 @@ public class UserApiConfigService {
                 ApiKeyEncryptor.mask(encryptor.decrypt(config.getEncryptedApiKey())),
                 config.getModel(),
                 config.getBaseUrl(),
-                config.getDisplayName(),
+                config.getLabel(),
                 config.isActive(),
                 config.isNeedsUpdate(),
                 config.isSupportsVision(),

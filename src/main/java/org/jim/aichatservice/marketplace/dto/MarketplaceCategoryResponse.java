@@ -9,5 +9,7 @@ public record MarketplaceCategoryResponse(
         String displayName,
         String description,
         /** Material icon name, e.g. "search". */
-        String icon
+        String icon,
+        /** "MCP" or "SKILL" — required by Flutter to filter category chips by type. */
+        String itemType
 ) {}

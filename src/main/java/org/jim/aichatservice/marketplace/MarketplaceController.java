@@ -95,4 +95,11 @@ public class MarketplaceController {
     public ResponseEntity<ApiResponse<MarketplaceRegistriesResponse>> registries() {
         return ResponseEntity.ok(ApiResponse.ok(marketplaceService.getRegistries()));
     }
+
+    /** Returns the IDs of all marketplace items the current user has installed. */
+    @PostMapping("/my-installs")
+    public ResponseEntity<ApiResponse<MarketplaceMyInstallsResponse>> myInstalls(
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(ApiResponse.ok(marketplaceService.getMyInstalls(user)));
+    }
 }
