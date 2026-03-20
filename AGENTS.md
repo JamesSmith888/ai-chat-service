@@ -153,6 +153,19 @@ ai-chat-service/
 │   │   │       ├── JacksonConfig.java
 │   │   │       ├── JpaConfig.java
 │   │   │       └── WebConfig.java
+│   │   │   └── websearch/              # 用户网络搜索 API Key 配置域
+│   │   │       ├── UserSearchConfig.java              # 实体（user_id → provider + encryptedApiKey + active + timestamps）
+│   │   │       ├── UserSearchConfigRepository.java
+│   │   │       ├── UserSearchConfigService.java       # CRUD（upsert-by-provider）+ AES-256-GCM 加密 + @Async 触发 Python 缓存失效
+│   │   │       ├── UserSearchConfigController.java    # 用户端：/save /list /activate /deactivate /delete /active
+│   │   │       ├── UserSearchConfigInternalController.java # Python 内部接口：/internal/active
+│   │   │       └── dto/
+│   │   │           ├── UserSearchConfigSaveRequest.java    # provider（tavily/brave/serper）+ apiKey
+│   │   │           ├── UserSearchConfigActivateRequest.java
+│   │   │           ├── UserSearchConfigDeleteRequest.java
+│   │   │           ├── UserSearchConfigResponse.java       # 脱敏 maskedApiKey
+│   │   │           ├── UserSearchConfigListResponse.java
+│   │   │           └── UserSearchConfigInternalResponse.java  # 明文 apiKey
 │   │   └── resources/
 │   │       ├── application.yml                 # 主配置（YAML）
 │   │       ├── application-local.properties    # 本地开发配置（不提交）
@@ -169,6 +182,7 @@ ai-chat-service/
 │   │           └── V10__multi_apikey_per_provider.sql
     └── V11__add_amap_navigation_market_items.sql  # 扩展市场：高德导航 Skill seed 数据
 │   │           └── V11__add_amap_navigation_market_items.sql
+│   │           └── V12__create_user_search_configs.sql  # 用户网络搜索 API Key 配置表（UNIQUE(user_id, provider)，AES-256-GCM 加密存储）
 │   └── test/
 │       └── java/org/jim/aichatservice/
 │           ├── user/
@@ -479,6 +493,28 @@ anyRequest                → permitAll()    # 其余接口暂时开放（后续
 - **Schema**：`V8__create_user_memories.sql`，唯一约束 `(user_id, memory_type, namespace, mem_key)`
 - **SecurityConfig**：`/api/v1/memory/internal/**` → `permitAll()`（内部 JWT 在 Controller 校验），`/api/v1/memory/**` → `authenticated()`
 - **JwtFilter 豁免**：`/api/v1/memory/internal/`
+
+---
+
+### WebSearch API（用户网络搜索 API Key 配置）
+
+| 端点 | 方法 | 鉴权 | 说明 |
+|---|---|---|---|
+| `/api/v1/websearch/save` | POST | JWT | 保存（upsert）搜索 API Key（同一供应商已存在则更新）；自动激活并通知 Python 缓存失效 |
+| `/api/v1/websearch/list` | POST | JWT | 查询当前用户所有搜索配置（key 脱敏）|
+| `/api/v1/websearch/activate` | POST | JWT | 激活指定配置（by id），其余自动取消激活 |
+| `/api/v1/websearch/deactivate` | POST | JWT | 取消所有激活（恢复使用 DuckDuckGo / 服务器默认）|
+| `/api/v1/websearch/delete` | POST | JWT | 删除指定配置（by id）|
+| `/api/v1/websearch/active` | POST | JWT | 返回当前激活的搜索配置（key 脱敏），无激活则返回 null |
+| `/api/v1/websearch/internal/active` | POST | 内部 JWT | Python 专用：返回激活配置的**明文 API Key** |
+
+- `user_search_configs` 表有 `(user_id, provider)` 唯一约束，同一供应商只保留一条；upsert 语义（save 时更新已存在条目）
+- 支持的供应商：`tavily`、`brave`、`serper`；DuckDuckGo 为免费默认值，不存储在数据库
+- API Key 使用 `AesBytesEncryptor`（AES-256-GCM）加密存储，复用 `ApiKeyEncryptor` Bean
+- **Schema**：`V12__create_user_search_configs.sql`
+- **SecurityConfig**：`/api/v1/websearch/internal/**` → `permitAll()`，`/api/v1/websearch/**` → `authenticated()`
+- **JwtFilter 豁免**：`/api/v1/websearch/internal/`
+- 保存后通过 `@Async` + `agentRestClient` 调用 Python `POST /api/v1/websearch/cache/invalidate` 清除缓存，失败时仅记录日志
 
 ---
 

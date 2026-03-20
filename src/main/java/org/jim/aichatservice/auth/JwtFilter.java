@@ -39,7 +39,8 @@ public class JwtFilter extends OncePerRequestFilter {
         return uri.startsWith("/api/v1/mcp/internal/")
                 || uri.startsWith("/api/v1/skills/internal/")
                 || uri.startsWith("/api/v1/apiconfig/internal/")
-                || uri.startsWith("/api/v1/memory/internal/");
+                || uri.startsWith("/api/v1/memory/internal/")
+                || uri.startsWith("/api/v1/websearch/internal/");
     }
 
     @Override

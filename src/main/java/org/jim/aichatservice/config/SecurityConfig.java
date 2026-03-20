@@ -55,6 +55,10 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/memory/internal/**").permitAll()
                 // Protected: memory user-facing endpoints require a valid user JWT
                 .requestMatchers("/api/v1/memory/**").authenticated()
+                // Internal: web search config for the Python agent (validated by internal JWT inside the controller)
+                .requestMatchers("/api/v1/websearch/internal/**").permitAll()
+                // Protected: web search user-facing endpoints require a valid user JWT
+                .requestMatchers("/api/v1/websearch/**").authenticated()
                 // Marketplace admin: requires ADMIN role
                 .requestMatchers("/api/v1/marketplace/admin/**").hasRole("ADMIN")
                 // Marketplace transactional actions: install / uninstall / rate — require JWT
