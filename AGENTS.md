@@ -180,9 +180,10 @@ ai-chat-service/
 │   │           └── V8__create_user_memories.sql
 │   │           └── V9__create_marketplace_tables.sql
 │   │           └── V10__multi_apikey_per_provider.sql
-    └── V11__add_amap_navigation_market_items.sql  # 扩展市场：高德导航 Skill seed 数据
-│   │           └── V11__add_amap_navigation_market_items.sql
-│   │           └── V12__create_user_search_configs.sql  # 用户网络搜索 API Key 配置表（UNIQUE(user_id, provider)，AES-256-GCM 加密存储）
+│   │           ├── V11__add_amap_navigation_market_items.sql  # 扩展市场：高德导航 Skill seed 数据
+│   │           ├── V12__create_user_search_configs.sql  # 用户网络搜索 API Key 配置表（UNIQUE(user_id, provider)，AES-256-GCM 加密存储）
+│   │           ├── V13__add_client_tools_skills.sql  # 扩展市场：更新 amap-navigation skill_body（改用 client__launch_url）；新增 phone-call / sms / web-browser / app-launcher 四个 Skill 条目
+│   │           └── V14__add_is_builtin_to_marketplace_items.sql  # marketplace_items 添加 is_builtin 列；标记 5 个内置 client-tool skills
 │   └── test/
 │       └── java/org/jim/aichatservice/
 │           ├── user/

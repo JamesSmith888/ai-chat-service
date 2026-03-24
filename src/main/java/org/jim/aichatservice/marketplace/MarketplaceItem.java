@@ -94,6 +94,12 @@ public class MarketplaceItem {
     @Builder.Default
     private boolean featured = false;
 
+    /** When true, this skill is bundled with ai-chat-agent and active for all users without installation. */
+    @Setter
+    @Column(name = "is_builtin", nullable = false)
+    @Builder.Default
+    private boolean isBuiltin = false;
+
     /** "active", "inactive", or "deprecated". */
     @Setter
     @Column(name = "status", nullable = false, length = 20)

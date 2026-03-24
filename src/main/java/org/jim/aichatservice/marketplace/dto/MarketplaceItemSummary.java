@@ -21,5 +21,6 @@ public record MarketplaceItemSummary(
         boolean featured,
         List<String> tags,
         String categoryDisplayName,
-        Instant createdAt
+        Instant createdAt,
+        boolean isBuiltin
 ) {}

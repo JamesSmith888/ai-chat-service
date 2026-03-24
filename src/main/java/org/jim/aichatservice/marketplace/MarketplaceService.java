@@ -214,7 +214,8 @@ public class MarketplaceService {
                 item.isFeatured(),
                 parseTags(item.getTags()),
                 item.getCategory() != null ? item.getCategory().getDisplayName() : null,
-                item.getCreatedAt());
+                item.getCreatedAt(),
+                item.isBuiltin());
     }
 
     private MarketplaceItemDetail toDetail(MarketplaceItem item, Integer userRating, boolean installed) {
@@ -238,7 +239,8 @@ public class MarketplaceService {
                 item.getCategory() != null ? item.getCategory().getDisplayName() : null,
                 item.getCreatedAt(),
                 userRating,
-                installed);
+                installed,
+                item.isBuiltin());
     }
 
     private List<String> parseTags(String raw) {

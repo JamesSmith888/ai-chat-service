@@ -174,7 +174,7 @@ public class MarketplaceAdminService {
                 item.getInstallCount(), item.getAverageRating(), item.getRatingCount(),
                 item.isFeatured(), parseTags(item.getTags()),
                 item.getCategory() != null ? item.getCategory().getDisplayName() : null,
-                item.getCreatedAt());
+                item.getCreatedAt(), item.isBuiltin());
     }
 
     private MarketplaceCategoryResponse toCategoryResponse(MarketplaceCategory c) {

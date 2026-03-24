@@ -32,5 +32,6 @@ public record MarketplaceItemDetail(
         Instant createdAt,
         // User-specific state (null if the caller is anonymous)
         Integer userRating,
-        boolean installed
+        boolean installed,
+        boolean isBuiltin
 ) {}
