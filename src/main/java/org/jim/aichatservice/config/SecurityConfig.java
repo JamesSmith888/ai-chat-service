@@ -59,6 +59,11 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/websearch/internal/**").permitAll()
                 // Protected: web search user-facing endpoints require a valid user JWT
                 .requestMatchers("/api/v1/websearch/**").authenticated()
+                // Internal: subscription creation by the Python agent (internal JWT in controller)
+                .requestMatchers("/api/v1/subscriptions/internal/**").permitAll()
+                // Protected: subscription CRUD and notification inbox require a valid user JWT
+                .requestMatchers("/api/v1/subscriptions/**").authenticated()
+                .requestMatchers("/api/v1/notification/**").authenticated()
                 // Marketplace admin: requires ADMIN role
                 .requestMatchers("/api/v1/marketplace/admin/**").hasRole("ADMIN")
                 // Marketplace transactional actions: install / uninstall / rate — require JWT

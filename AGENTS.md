@@ -183,8 +183,7 @@ ai-chat-service/
 │   │           ├── V11__add_amap_navigation_market_items.sql  # 扩展市场：高德导航 Skill seed 数据
 │   │           ├── V12__create_user_search_configs.sql  # 用户网络搜索 API Key 配置表（UNIQUE(user_id, provider)，AES-256-GCM 加密存储）
 │   │           ├── V13__add_client_tools_skills.sql  # 扩展市场：更新 amap-navigation skill_body（改用 client__launch_url）；新增 phone-call / sms / web-browser / app-launcher 四个 Skill 条目
-│   │           └── V14__add_is_builtin_to_marketplace_items.sql  # marketplace_items 添加 is_builtin 列；标记 5 个内置 client-tool skills
-│   └── test/
+│   │           └── V14__add_is_builtin_to_marketplace_items.sql  # marketplace_items 添加 is_builtin 列；标记 5 个内置 client-tool skills│   │           └── V15__create_subscriptions.sql  # user_subscriptions + push_notification_contents 两张表；支持站内信推送│   └── test/
 │       └── java/org/jim/aichatservice/
 │           ├── user/
 │           ├── conversation/
@@ -516,6 +515,30 @@ anyRequest                → permitAll()    # 其余接口暂时开放（后续
 - **SecurityConfig**：`/api/v1/websearch/internal/**` → `permitAll()`，`/api/v1/websearch/**` → `authenticated()`
 - **JwtFilter 豁免**：`/api/v1/websearch/internal/`
 - 保存后通过 `@Async` + `agentRestClient` 调用 Python `POST /api/v1/websearch/cache/invalidate` 清除缓存，失败时仅记录日志
+
+---
+
+### Subscription & Notification API（订阅推送 / 站内信）
+
+| 端点 | 方法 | 鉴权 | 说明 |
+|---|---|---|---|
+| `/api/v1/subscriptions/create` | POST | JWT | 创建定时推送订阅（name/prompt/frequency/hourUtc/minuteUtc/utcOffsetHours/dayOfWeek）|
+| `/api/v1/subscriptions/list` | POST | JWT | 查询当前用户所有订阅 |
+| `/api/v1/subscriptions/update` | POST | JWT | 更新订阅（按 id）|
+| `/api/v1/subscriptions/delete` | POST | JWT | 删除订阅（按 id）|
+| `/api/v1/subscriptions/toggle` | POST | JWT | 启用/禁用订阅（按 id）|
+| `/api/v1/subscriptions/internal/create` | POST | 内部 JWT | Python Agent 工具调用：用 X-User-Id 创建订阅 |
+| `/api/v1/notification/inbox/list` | POST | JWT | 分页列出站内信（默认每页 20 条，可选 page 参数）|
+| `/api/v1/notification/inbox/detail` | POST | JWT | 获取单条站内信详情（自动标记已读）|
+| `/api/v1/notification/inbox/read` | POST | JWT | 标记单条已读（按 id）|
+| `/api/v1/notification/inbox/read-all` | POST | JWT | 标记所有已读 |
+
+- **`user_subscriptions`** 表：id, user_id→users(CASCADE), name(100), prompt(TEXT), frequency(DAILY/WEEKLY), day_of_week, hour_utc(0-23), minute_utc(0-59), enabled, last_executed_at, next_execute_at, created_at；UNIQUE(user_id, name)
+- **`push_notification_contents`** 表：id, subscription_id→subscriptions(SET NULL), user_id→users(CASCADE), title(200), content(TEXT), citations(JSONB default '[]'), is_read, created_at
+- **SubscriptionScheduler**：`@Scheduled(fixedDelay=60_000)` `tick()` 查询 `next_execute_at <= now LIMIT 50`；`@Async executeSubscriptionAsync()` 先提前推进 `next_execute_at` 防重复执行，再调用 Python `POST /api/v1/subscriptions/execute`（90s 超时专用 Bean `subscriptionAgentRestClient`），解析 `{title, content, citations}` 写入 inbox
+- **SecurityConfig**：`/api/v1/subscriptions/internal/**` → `permitAll()`；`/api/v1/subscriptions/**` + `/api/v1/notification/**` → `authenticated()`
+- **JwtFilter 豁免**：`/api/v1/subscriptions/internal/`
+- **Flyway**：V15 迁移
 
 ---
 
