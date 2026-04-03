@@ -49,6 +49,9 @@ public class UserSubscriptionInternalController {
     }
 
     private void validateInternalToken(String authorizationHeader) {
+        if (authorizationHeader == null || authorizationHeader.isBlank()) {
+            throw new UnauthorizedException("Missing Authorization header");
+        }
         String token = authorizationHeader.startsWith("Bearer ")
                 ? authorizationHeader.substring(7)
                 : authorizationHeader;

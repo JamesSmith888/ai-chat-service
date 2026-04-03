@@ -31,7 +31,13 @@ public class SubscriptionScheduler {
      */
     @Scheduled(fixedDelay = 60_000)
     public void tick() {
-        List<UserSubscription> due = subscriptionRepository.findDueSubscriptions(Instant.now());
+        List<UserSubscription> due;
+        try {
+            due = subscriptionRepository.findDueSubscriptions(Instant.now());
+        } catch (Exception e) {
+            log.warn("subscription scheduler: DB unavailable, skipping tick — {}", e.getMessage());
+            return;
+        }
         if (due.isEmpty()) return;
         log.info("subscription scheduler tick: {} due subscriptions", due.size());
         for (UserSubscription sub : due) {

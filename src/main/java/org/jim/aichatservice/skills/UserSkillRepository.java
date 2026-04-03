@@ -15,4 +15,7 @@ public interface UserSkillRepository extends JpaRepository<UserSkill, UUID> {
     List<UserSkill> findAllByUserIdAndEnabledTrueOrderByCreatedAtAsc(Long userId);
 
     Optional<UserSkill> findByIdAndUserId(UUID id, Long userId);
+
+    Optional<UserSkill> findByUserIdAndName(Long userId, String name);
 }
+

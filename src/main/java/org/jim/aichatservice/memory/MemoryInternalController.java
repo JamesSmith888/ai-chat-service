@@ -75,7 +75,9 @@ public class MemoryInternalController {
             @RequestBody @Valid MemoryListByTypeRequest request) {
 
         validateInternalToken(authHeader);
-        MemoryListResponse response = memoryService.listByType(userId, request.memoryType());
+        MemoryListResponse response = request.memoryType() != null
+                ? memoryService.listByType(userId, request.memoryType())
+                : memoryService.listAll(userId);
         return ResponseEntity.ok(ApiResponse.ok(response));
     }
 
@@ -92,9 +94,25 @@ public class MemoryInternalController {
         return ResponseEntity.ok(ApiResponse.ok(new MemoryOperationResponse(true, "Memory deleted")));
     }
 
+    // ── BATCH RETRIEVE ───────────────────────────────────────────────────────
+
+    @PostMapping("/batch-retrieve")
+    public ResponseEntity<ApiResponse<MemoryBatchRetrieveResponse>> batchRetrieve(
+            @RequestHeader("Authorization") String authHeader,
+            @RequestHeader("X-User-Id") Long userId,
+            @RequestBody @Valid MemoryBatchRetrieveRequest request) {
+
+        validateInternalToken(authHeader);
+        MemoryBatchRetrieveResponse response = memoryService.batchRetrieve(userId, request);
+        return ResponseEntity.ok(ApiResponse.ok(response));
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     private void validateInternalToken(String authHeader) {
+        if (authHeader == null || authHeader.isBlank()) {
+            throw new UnauthorizedException("Missing Authorization header");
+        }
         String token = authHeader.startsWith("Bearer ")
                 ? authHeader.substring(7)
                 : authHeader;

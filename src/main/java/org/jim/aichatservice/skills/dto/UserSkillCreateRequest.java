@@ -1,8 +1,12 @@
 package org.jim.aichatservice.skills.dto;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+
+import java.util.List;
+import java.util.Map;
 
 public record UserSkillCreateRequest(
         @NotBlank
@@ -15,5 +19,32 @@ public record UserSkillCreateRequest(
         @Size(max = 1024)
         String description,
 
-        String body
+        /** Main SKILL.md body (Markdown).  Optional — defaults to empty string. */
+        String body,
+
+        // ── Optional Agent Skills frontmatter fields ──────────────────────────
+
+        /** License name or bundled license file path. Max 255 chars. */
+        @Size(max = 255)
+        String license,
+
+        /** Environment requirements (intended product, packages, etc.). Max 500 chars. */
+        @Size(max = 500)
+        String compatibility,
+
+        /** Arbitrary key-value metadata map. */
+        Map<String, String> metadata,
+
+        /** Space-delimited pre-approved tools, e.g. "Bash(git:*) Read" (experimental). */
+        String allowedTools,
+
+        // ── Bundled files (Tier-3 resources) ─────────────────────────────────
+
+        /**
+         * Optional list of bundled files to create alongside the skill.
+         * Each entry has a relative {@code filename} and UTF-8 {@code content}.
+         */
+        @Valid
+        List<SkillFileEntry> files
 ) {}
+

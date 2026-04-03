@@ -50,6 +50,16 @@ public class McpServerConfig {
     @Builder.Default
     private boolean requiresAuth = false;
 
+    /**
+     * AES-256-GCM encrypted JSON blob of custom HTTP headers to send with
+     * every request to this MCP server.  Typical use: Bearer tokens, API keys.
+     * {@code null} means no custom headers.  Decrypted by
+     * {@link McpHeadersCrypto} before being forwarded to the Python agent.
+     */
+    @Setter
+    @Column(name = "headers_encrypted")
+    private byte[] headersEncrypted;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     @Builder.Default
     private Instant createdAt = Instant.now();

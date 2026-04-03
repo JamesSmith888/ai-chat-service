@@ -7,6 +7,25 @@ spring:
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
+    hikari:
+      # Connection acquisition: fail fast rather than queuing indefinitely.
+      connection-timeout: 30000         # 30 s – max time to wait for a connection from the pool
+      validation-timeout: 5000          # 5 s  – max time to validate a borrowed connection
+      # Pool sizing: Transaction-mode pooler multiplexes connections,
+      # so HikariCP pool size is bounded by app concurrency, not PG sessions.
+      maximum-pool-size: 7
+      minimum-idle: 1
+      # Connection lifetime: recycle well before server-side idle timeout.
+      idle-timeout: 300000              # 5 min – retire idle connections faster
+      max-lifetime: 1800000             # 30 min – hard ceiling for any individual connection
+      keepalive-time: 60000             # 1 min  – send a keepalive to prevent NAT/firewall drops
+      # Log a warning when a connection is held longer than this threshold.
+      leak-detection-threshold: 30000   # 30 s – surface long-held connections during debugging
+      # Required for Supavisor Transaction-mode (port 6543):
+      # Disables prepared statements — they are connection-scoped in PG and
+      # break when Supavisor reassigns the backend connection between transactions.
+      data-source-properties:
+        prepareThreshold: 0
 
   jpa:
     hibernate:
@@ -16,11 +35,22 @@ spring:
   flyway:
     enabled: false
 
+  task:
+    execution:
+      pool:
+        core-size: 2
+        max-size: 3                    # Caps @Async threads; batchRetrieve(5) + async(3) = 8 ≤ budget
+        queue-capacity: 100
+      thread-name-prefix: async-
+
 jwt:
   secret: ${JWT_SECRET}
   internal-secret: ${INTERNAL_JWT_SECRET}
   access-expiry-minutes: ${JWT_ACCESS_EXPIRY_MINUTES:15}
-  refresh-expiry-days: ${JWT_REFRESH_EXPIRY_DAYS:7}
+  # Sliding-window long-lived sessions: each successful refresh issues a new
+  # token valid for another 180 days, so an active user never gets logged out.
+  # Only an explicit password change forces a full re-authentication.
+  refresh-expiry-days: ${JWT_REFRESH_EXPIRY_DAYS:180}
 
 agent:
   service-url: ${AGENT_SERVICE_URL:http://localhost:8001}

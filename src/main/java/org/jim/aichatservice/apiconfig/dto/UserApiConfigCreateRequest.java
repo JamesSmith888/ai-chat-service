@@ -18,8 +18,8 @@ public record UserApiConfigCreateRequest(
 
         @NotBlank(message = "Provider is required")
         @Pattern(
-                regexp = "^(deepseek|openai|anthropic|google|custom)$",
-                message = "Provider must be one of: deepseek, openai, anthropic, google, custom"
+                regexp = "^(deepseek|openai|anthropic|google|custom|openrouter)$",
+                message = "Provider must be one of: deepseek, openai, anthropic, google, custom, openrouter"
         )
         String provider,
 

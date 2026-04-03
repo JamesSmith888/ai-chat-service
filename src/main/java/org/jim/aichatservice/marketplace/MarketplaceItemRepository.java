@@ -89,4 +89,17 @@ public interface MarketplaceItemRepository extends JpaRepository<MarketplaceItem
             @Param("id") UUID id,
             @Param("ratingDelta") long ratingDelta,
             @Param("countDelta") long countDelta);
+
+    /**
+     * Recalculate rating_sum and rating_count from source data.
+     * Used after an upsert to maintain accurate aggregates without races.
+     */
+    @Modifying
+    @Query(value = """
+            UPDATE marketplace_items
+            SET rating_sum   = COALESCE((SELECT SUM(rating)  FROM marketplace_ratings WHERE item_id = :id), 0),
+                rating_count = COALESCE((SELECT COUNT(*)     FROM marketplace_ratings WHERE item_id = :id), 0)
+            WHERE id = :id
+            """, nativeQuery = true)
+    void recalculateRatingCounters(@Param("id") UUID id);
 }

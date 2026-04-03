@@ -2,9 +2,12 @@ package org.jim.aichatservice.skills;
 
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import org.jim.aichatservice.user.User;
 
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 
 @Entity
@@ -43,6 +46,38 @@ public class UserSkill {
     @Column(name = "enabled", nullable = false)
     @Builder.Default
     private boolean enabled = true;
+
+    // ── Agent Skills spec optional frontmatter fields ────────────────────────
+
+    /** License name or path to bundled license file (optional, ≤255 chars). */
+    @Setter
+    @Column(name = "license", length = 255)
+    private String license;
+
+    /**
+     * Environment requirements: intended product, system packages, network
+     * access, etc. (optional, ≤500 chars per the spec).
+     */
+    @Setter
+    @Column(name = "compatibility", length = 500)
+    private String compatibility;
+
+    /**
+     * Arbitrary key-value metadata (optional).  Stored as JSONB to allow
+     * flexible extension without schema migrations.
+     */
+    @Setter
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "metadata", columnDefinition = "jsonb")
+    private Map<String, String> metadata;
+
+    /**
+     * Space-delimited list of pre-approved tools the skill may use
+     * (experimental per the spec).  Example: {@code "Bash(git:*) Read"}.
+     */
+    @Setter
+    @Column(name = "allowed_tools", columnDefinition = "TEXT")
+    private String allowedTools;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     @Builder.Default

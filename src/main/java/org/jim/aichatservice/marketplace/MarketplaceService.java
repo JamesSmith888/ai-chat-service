@@ -17,7 +17,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Arrays;
 import java.util.List;
-import java.util.Optional;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -137,10 +136,11 @@ public class MarketplaceService {
         try {
             if ("MCP".equals(item.getItemType())) {
                 mcpService.create(user, new McpServerCreateRequest(
-                        item.getName(), item.getServerUrl(), item.isRequiresAuth()));
+                        item.getName(), item.getServerUrl(), item.isRequiresAuth(), null));
             } else if ("SKILL".equals(item.getItemType())) {
                 skillService.create(user, new UserSkillCreateRequest(
-                        item.getName(), item.getShortDescription(), item.getSkillBody()));
+                        item.getName(), item.getShortDescription(), item.getSkillBody(),
+                        null, null, null, null, null));
             }
         } catch (BadRequestException e) {
             // Name collision in user's existing config
@@ -178,20 +178,12 @@ public class MarketplaceService {
         MarketplaceItem item = itemRepository.findById(req.itemId())
                 .orElseThrow(() -> new BadRequestException("Marketplace item not found"));
 
-        Optional<MarketplaceRating> existing =
-                ratingRepository.findByUserIdAndItemId(user.getId(), item.getId());
-
-        if (existing.isPresent()) {
-            int oldRating = existing.get().getRating();
-            existing.get().setRating(req.rating());
-            ratingRepository.save(existing.get());
-            // ratingCount unchanged; only the sum shifts
-            itemRepository.adjustRatingCounters(item.getId(), req.rating() - oldRating, 0);
-        } else {
-            ratingRepository.save(MarketplaceRating.builder()
-                    .user(user).item(item).rating(req.rating()).build());
-            itemRepository.adjustRatingCounters(item.getId(), req.rating(), 1);
-        }
+        // Atomic upsert eliminates the read-modify-write race inherent in the
+        // previous findByUserIdAndItemId → save → adjustCounters sequence.
+        // Aggregates are recalculated from source data so ratingSum / ratingCount
+        // are always accurate regardless of concurrent rating requests.
+        ratingRepository.upsertRating(user.getId(), item.getId(), req.rating());
+        itemRepository.recalculateRatingCounters(item.getId());
 
         log.info("Marketplace item rated, userId={} itemId={} rating={}",
                 user.getId(), item.getId(), req.rating());

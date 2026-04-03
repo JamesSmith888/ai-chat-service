@@ -14,7 +14,9 @@ import org.springframework.web.client.RestClientException;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 @Slf4j
 @Service
@@ -22,8 +24,11 @@ import java.util.List;
 public class McpServerConfigService {
 
     private final McpServerConfigRepository repository;
+    private final McpHeadersCrypto headersCrypto;
     @Qualifier("agentRestClient")
     private final RestClient restClient;
+
+    // ── Public API ────────────────────────────────────────────────────────────
 
     @Transactional
     public McpServerResponse create(User user, McpServerCreateRequest request) {
@@ -35,9 +40,10 @@ public class McpServerConfigService {
                 .name(request.name())
                 .url(request.url())
                 .requiresAuth(Boolean.TRUE.equals(request.requiresAuth()))
+                .headersEncrypted(headersCrypto.encrypt(request.headers()))
                 .build();
         config = repository.save(config);
-        log.info("MCP server config created, userId={} name={}", user.getId(), config.getName());
+        log.info("MCP server config created, userId={} name={} hasHeaders={}", user.getId(), config.getName(), config.getHeadersEncrypted() != null);
         return toResponse(config);
     }
 
@@ -49,6 +55,35 @@ public class McpServerConfigService {
                 .map(this::toResponse)
                 .toList();
         return new McpServerListResponse(servers);
+    }
+
+    @Transactional
+    public McpServerResponse update(User user, McpServerUpdateRequest request) {
+        McpServerConfig config = repository.findByIdAndUserId(request.id(), user.getId())
+                .orElseThrow(() -> new BadRequestException("MCP server not found"));
+        // Apply only provided (non-null) fields
+        if (request.name() != null && !request.name().isBlank()) {
+            // Check new name uniqueness if it changed
+            if (!request.name().equals(config.getName()) &&
+                    repository.existsByUserIdAndName(user.getId(), request.name())) {
+                throw new BadRequestException("MCP server name already exists: " + request.name());
+            }
+            config.setName(request.name());
+        }
+        if (request.url() != null && !request.url().isBlank()) {
+            config.setUrl(request.url());
+        }
+        if (request.requiresAuth() != null) {
+            config.setRequiresAuth(request.requiresAuth());
+        }
+        // null headers → leave unchanged; empty map → clear headers; non-empty → replace
+        if (request.headers() != null) {
+            config.setHeadersEncrypted(headersCrypto.encrypt(request.headers()));
+        }
+        config.setUpdatedAt(Instant.now());
+        config = repository.save(config);
+        log.info("MCP server config updated, userId={} id={}", user.getId(), request.id());
+        return toResponse(config);
     }
 
     @Transactional
@@ -84,6 +119,8 @@ public class McpServerConfigService {
                     .user(user)
                     .name(item.name())
                     .url(item.url())
+                    .requiresAuth(Boolean.TRUE.equals(item.requiresAuth()))
+                    .headersEncrypted(headersCrypto.encrypt(item.headers()))
                     .build();
             repository.save(config);
             imported++;
@@ -100,11 +137,14 @@ public class McpServerConfigService {
 
         log.info("MCP server inspect requested, userId={} name={} url={}", user.getId(), config.getName(), config.getUrl());
 
+        // Decrypt headers for forwarding to Python agent
+        Map<String, String> headers = headersCrypto.decrypt(config.getHeadersEncrypted());
+
         try {
             McpServerInspectResponse result = restClient.post()
                     .uri("/api/v1/mcp/inspect")
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(new McpInspectUrlRequest(config.getUrl()))
+                    .body(new McpInspectUrlRequest(config.getUrl(), headers.isEmpty() ? null : headers))
                     .retrieve()
                     .body(McpServerInspectResponse.class);
             if (result == null) {
@@ -120,25 +160,38 @@ public class McpServerConfigService {
         }
     }
 
+    // ── Internal API (Python agent) ───────────────────────────────────────────
+
     @Transactional(readOnly = true)
     public McpServerInternalListResponse listEnabledByUserId(Long userId) {
         List<McpServerInternalListResponse.McpServerInternalItem> servers = repository
                 .findAllByUserIdAndEnabledTrueOrderByCreatedAtAsc(userId)
                 .stream()
                 .map(c -> new McpServerInternalListResponse.McpServerInternalItem(
-                        c.getId().toString().replace("-", ""), c.getName(), c.getUrl(), c.isRequiresAuth()))
+                        c.getId().toString().replace("-", ""),
+                        c.getName(),
+                        c.getUrl(),
+                        c.isRequiresAuth(),
+                        headersCrypto.decrypt(c.getHeadersEncrypted())  // decrypted plaintext for Python
+                ))
                 .toList();
         return new McpServerInternalListResponse(servers);
     }
 
+    // ── Helpers ───────────────────────────────────────────────────────────────
+
     private McpServerResponse toResponse(McpServerConfig config) {
+        Map<String, String> decrypted = headersCrypto.decrypt(config.getHeadersEncrypted());
+        Map<String, String> masked = decrypted.isEmpty() ? null : McpHeadersCrypto.maskValues(decrypted);
         return new McpServerResponse(
                 config.getId(),
                 config.getName(),
                 config.getUrl(),
                 config.isEnabled(),
                 config.isRequiresAuth(),
-                config.getCreatedAt()
+                config.getCreatedAt(),
+                masked
         );
     }
 }
+

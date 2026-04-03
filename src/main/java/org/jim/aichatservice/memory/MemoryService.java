@@ -13,6 +13,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
 /**
@@ -104,7 +105,7 @@ public class MemoryService {
         // Tier 2: Keyword ILIKE fallback (if semantic returned nothing)
         if (results.isEmpty() && req.keyword() != null && !req.keyword().isBlank()) {
             results = repository.findByKeywordFallback(
-                    userId, req.memoryType(), req.keyword().strip(), req.limit());
+                    userId, req.memoryType(), escapeLikeKeyword(req.keyword().strip()), req.limit());
             log.debug("keyword search, userId={} type={} keyword='{}' results={}",
                     userId, req.memoryType(), req.keyword(), results.size());
         }
@@ -117,6 +118,59 @@ public class MemoryService {
         }
 
         return new MemoryListResponse(results.stream().map(this::toResponse).toList());
+    }
+
+    // ── BATCH RETRIEVE (internal — Python agent) ─────────────────────────────
+
+    /**
+     * Retrieve all 5 memory groups in parallel.
+     *
+     * <p>Each query runs as an independent virtual-thread task via
+     * {@link CompletableFuture#supplyAsync} so DB I/O is fully concurrent.
+     * No {@code @Transactional} — each query opens its own short-lived
+     * read connection from the pool (all are SELECT-only).</p>
+     */
+    public MemoryBatchRetrieveResponse batchRetrieve(Long userId, MemoryBatchRetrieveRequest req) {
+        // Fire all queries concurrently
+        var profileF = CompletableFuture.supplyAsync(() ->
+                repository.findAllByUserIdAndMemoryTypeOrderByUpdatedAtDesc(userId, "profile")
+                        .stream().map(this::toResponse).toList());
+
+        var notesF = CompletableFuture.supplyAsync(() ->
+                searchByStrategy(userId, "note", req.queryEmbedding(), req.embeddingDims(),
+                        req.keyword(), req.notesLimit()));
+
+        var episodicF = CompletableFuture.supplyAsync(() ->
+                searchByStrategy(userId, "episodic", req.queryEmbedding(), req.embeddingDims(),
+                        req.keyword(), req.episodicLimit()));
+
+        var proceduralF = CompletableFuture.supplyAsync(() ->
+                searchByStrategy(userId, "procedural", null, null,
+                        null, req.proceduralLimit()));
+
+        var summaryF = CompletableFuture.supplyAsync(() -> {
+            if (req.threadId() != null && !req.threadId().isBlank()) {
+                return repository.findByUserIdAndMemoryTypeAndNamespaceAndMemKey(
+                                userId, "summary", req.threadId(), "summary")
+                        .map(this::toResponse)
+                        .orElse(null);
+            }
+            return null;
+        });
+
+        // Await all — join() is fine on virtual threads, no deadlock risk
+        CompletableFuture.allOf(profileF, notesF, episodicF, proceduralF, summaryF).join();
+
+        List<MemoryResponse> profile    = profileF.join();
+        List<MemoryResponse> notes      = notesF.join();
+        List<MemoryResponse> episodic   = episodicF.join();
+        List<MemoryResponse> procedural = proceduralF.join();
+        MemoryResponse       summary    = summaryF.join();
+
+        log.debug("batch retrieve, userId={} profile={} notes={} episodic={} procedural={} hasSummary={}",
+                userId, profile.size(), notes.size(), episodic.size(), procedural.size(), summary != null);
+
+        return new MemoryBatchRetrieveResponse(profile, notes, episodic, procedural, summary);
     }
 
     // ── LIST BY TYPE (user-facing) ───────────────────────────────────────────
@@ -180,12 +234,14 @@ public class MemoryService {
         if (cap < Integer.MAX_VALUE) {
             long count = repository.countByUserIdAndMemoryType(userId, memoryType);
             if (count >= cap) {
-                // Evict the oldest entry so we don't exceed the cap.
-                List<UserMemory> oldest = repository.findRecentByType(userId, memoryType, (int) count);
-                if (!oldest.isEmpty()) {
-                    repository.delete(oldest.get(oldest.size() - 1));
-                    log.info("Memory capacity eviction, userId={} type={} cap={}", userId, memoryType, cap);
-                }
+                // Evict the single oldest entry (ORDER BY created_at ASC LIMIT 1),
+                // avoiding the previous O(n) load-all-then-delete-last approach.
+                repository.findOldestByUserIdAndMemoryType(userId, memoryType)
+                        .ifPresent(oldest -> {
+                            repository.delete(oldest);
+                            log.info("Memory capacity eviction, userId={} type={} cap={}",
+                                    userId, memoryType, cap);
+                        });
             }
         }
     }
@@ -211,6 +267,38 @@ public class MemoryService {
     }
 
     /**
+     * Reusable 3-tier search strategy: semantic → keyword → recency.
+     * Used by both {@link #search} and {@link #batchRetrieve}.
+     */
+    private List<MemoryResponse> searchByStrategy(
+            Long userId, String memoryType,
+            List<Double> queryEmbedding, Integer embeddingDims,
+            String keyword, int limit) {
+
+        List<UserMemory> results = List.of();
+
+        // Tier 1: Vector similarity
+        if (queryEmbedding != null && !queryEmbedding.isEmpty() && embeddingDims != null) {
+            String pgArrayLiteral = toPgArrayLiteral(queryEmbedding);
+            results = repository.findBySemanticSimilarity(
+                    userId, memoryType, pgArrayLiteral, embeddingDims, limit);
+        }
+
+        // Tier 2: Keyword ILIKE fallback
+        if (results.isEmpty() && keyword != null && !keyword.isBlank()) {
+            results = repository.findByKeywordFallback(
+                    userId, memoryType, escapeLikeKeyword(keyword.strip()), limit);
+        }
+
+        // Tier 3: Recency fallback
+        if (results.isEmpty()) {
+            results = repository.findRecentByType(userId, memoryType, limit);
+        }
+
+        return results.stream().map(this::toResponse).toList();
+    }
+
+    /**
      * Convert a List&lt;Double&gt; to a PostgreSQL array literal suitable for
      * a native query parameter, e.g. {@code {0.1,0.2,0.3}}.
      */
@@ -218,5 +306,18 @@ public class MemoryService {
         return "{" + vec.stream()
                 .map(d -> Double.toString(d))
                 .collect(Collectors.joining(",")) + "}";
+    }
+
+    /**
+     * Escape special PostgreSQL ILIKE pattern characters in a user-supplied keyword
+     * so the string is matched literally rather than as a wildcard pattern.
+     *
+     * <p>Characters escaped: {@code \} (backslash, must be first), {@code %}, {@code _}.</p>
+     */
+    static String escapeLikeKeyword(String keyword) {
+        return keyword
+                .replace("\\", "\\\\")  // backslash first
+                .replace("%",  "\\%")
+                .replace("_",  "\\_");
     }
 }

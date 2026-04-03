@@ -54,7 +54,10 @@ public class AuthService {
             throw new UnauthorizedException("Invalid credentials");
         }
 
-        refreshTokenRepository.revokeAllByUserId(user.getId());
+        // Do NOT revoke existing sessions — users may be logged in on multiple
+        // devices simultaneously.  Each session holds its own refresh token
+        // (180-day sliding window) and is invalidated only by a password change
+        // or explicit logout from that device.
         log.info("User logged in, userId={} username={}", user.getId(), user.getUsername());
 
         return buildAuthResponse(user);
@@ -70,8 +73,13 @@ public class AuthService {
             throw new UnauthorizedException("Refresh token is expired or revoked");
         }
 
-        stored.getUser();
-        refreshTokenRepository.revokeAllByUserId(stored.getUser().getId());
+        // Refresh Token Rotation: mark only the presented token as consumed.
+        // This preserves all other active sessions (other devices) while
+        // preventing replay of this specific token.
+        stored.markRevoked();
+        // JPA will flush the dirty-state update on commit; the explicit save
+        // makes the intent visible and ensures consistency within this TX.
+        refreshTokenRepository.save(stored);
 
         log.info("Token refreshed, userId={}", stored.getUser().getId());
         return buildAuthResponse(stored.getUser());

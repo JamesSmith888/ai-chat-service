@@ -1,0 +1,99 @@
+# 架构总览
+
+## 系统位置
+
+```
+Flutter（移动端）
+    |-- HTTP/REST --> [本服务] ai-chat-service（端口 8080）
+                         ^
+                         |-- 内部 REST <-- ai-chat-agent（Python，端口 8001）
+```
+
+## 技术栈
+
+| 类别 | 详情 |
+|---|---|
+| 语言 | Java 25 |
+| 框架 | Spring Boot 4.0.3 |
+| 构建工具 | Maven 3.9.x（Maven Wrapper） |
+| Web 层 | Spring Web MVC |
+| 持久化 | Spring Data JPA / Hibernate |
+| 数据库迁移 | Flyway |
+| 数据库 | PostgreSQL |
+| 认证 | Spring Security + JWT |
+| 代码简化 | Lombok |
+| 单元测试 | JUnit 5 + Mockito |
+| 集成测试 | Testcontainers（PostgreSQL） |
+
+## 目录结构
+
+```
+ai-chat-service/
+├── AGENTS.md
+├── docs/                                # 详细规范文档（见各文件）
+├── pom.xml
+├── mvnw / mvnw.cmd
+├── src/
+│   ├── main/
+│   │   ├── java/org/jim/aichatservice/
+│   │   │   ├── AiChatServiceApplication.java
+│   │   │   ├── user/                   # 用户域（User / UserRepository / UserService / UserController）
+│   │   │   ├── conversation/           # 会话与消息域（Conversation / Message / ConversationService / ConversationController）
+│   │   │   ├── auth/                   # 认证域（AuthController / AuthService / TokenService / JwtFilter / RefreshToken）
+│   │   │   │   └── dto/               # AuthResponse / LoginRequest / RegisterRequest / ValidateRequest / ValidateResponse / DeleteAccountRequest
+│   │   │   ├── quota/                  # 匿名额度域（AnonymousQuota / QuotaService / QuotaController）
+│   │   │   │   └── dto/
+│   │   │   ├── mcp/                    # MCP 服务器配置域
+│   │   │   │   ├── McpServerConfigController.java     # 用户端 CRUD + 批量导入
+│   │   │   │   ├── McpServerInternalController.java   # Python 内部接口
+│   │   │   │   └── dto/
+│   │   │   ├── skills/                 # 用户 Agent Skills 域
+│   │   │   │   ├── UserSkillController.java           # 用户端 CRUD
+│   │   │   │   ├── UserSkillInternalController.java   # Python 内部接口
+│   │   │   │   └── dto/
+│   │   │   ├── apiconfig/              # 用户 API Key 配置域（含 AES-256-GCM 加密）
+│   │   │   │   ├── crypto/            # ApiKeyEncryptionConfig + ApiKeyEncryptor
+│   │   │   │   ├── UserApiConfigController.java       # 用户端 CRUD
+│   │   │   │   ├── UserApiConfigInternalController.java # Python 内部接口
+│   │   │   │   └── dto/
+│   │   │   ├── memory/                 # 用户长期记忆域（embedding 存为 float8[]，PL/pgSQL 余弦相似度）
+│   │   │   │   ├── MemoryController.java              # 用户端 list/delete/clear
+│   │   │   │   ├── MemoryInternalController.java      # Python 内部接口
+│   │   │   │   └── dto/
+│   │   │   ├── websearch/              # 用户网络搜索 API Key 配置域（upsert-by-provider）
+│   │   │   │   ├── UserSearchConfigController.java    # 用户端
+│   │   │   │   ├── UserSearchConfigInternalController.java # Python 内部
+│   │   │   │   └── dto/
+│   │   │   ├── subscriptions/          # 订阅推送域（SubscriptionScheduler @Scheduled）
+│   │   │   │   └── dto/
+│   │   │   ├── notification/           # 站内信域（inbox list/detail/read）
+│   │   │   │   └── dto/
+│   │   │   ├── marketplace/            # 扩展市场域（items/categories/ratings/installs/registries）
+│   │   │   │   └── dto/
+│   │   │   └── config/                 # 配置（SecurityConfig / JacksonConfig / JpaConfig / AgentClientConfig）
+│   │   └── resources/
+│   │       ├── application.yml
+│   │       └── db/migration/           # Flyway 迁移脚本（V1–V15）
+│   └── test/
+└── .env.example
+```
+
+## Flyway 迁移版本
+
+| 版本 | 内容 |
+|---|---|
+| V1 | `create_users` |
+| V2 | `create_anonymous_quota` |
+| V3 | `create_mcp_server_configs` |
+| V4 | `create_user_skills` |
+| V5 | `create_user_api_configs` |
+| V6 | `add_supports_vision_column` |
+| V7 | `add_mcp_requires_auth` |
+| V8 | `create_user_memories`（`float8[]` embedding，PL/pgSQL cosine_similarity）|
+| V9 | `create_marketplace_tables`（5 张表 + 9 分类 + 3 注册表 seed）|
+| V10 | `multi_apikey_per_provider`（删除 provider 唯一约束，`display_name` → `label`）|
+| V11 | `add_amap_navigation_market_items`（高德导航 Skill seed）|
+| V12 | `create_user_search_configs`（`UNIQUE(user_id, provider)`，AES-256-GCM）|
+| V13 | `add_client_tools_skills`（更新 amap-navigation；新增 phone-call/sms/web-browser/app-launcher）|
+| V14 | `add_is_builtin_to_marketplace_items`（标记 5 个内置 client-tool skills）|
+| V15 | `create_subscriptions`（`user_subscriptions` + `push_notification_contents`）|

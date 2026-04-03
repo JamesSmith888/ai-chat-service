@@ -42,4 +42,13 @@ public class RefreshToken {
     public boolean isExpired() {
         return Instant.now().isAfter(expiresAt);
     }
+
+    /**
+     * Marks this specific token as consumed. Used during Refresh Token
+     * Rotation: only the presented token is revoked, leaving all other
+     * sessions for the same user intact.
+     */
+    public void markRevoked() {
+        this.revoked = true;
+    }
 }

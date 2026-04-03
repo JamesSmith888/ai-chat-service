@@ -42,6 +42,9 @@ public class UserSearchConfigInternalController {
     // ── Token validation (same pattern as all other internal controllers) ────
 
     private void validateInternalToken(String authorizationHeader) {
+        if (authorizationHeader == null || authorizationHeader.isBlank()) {
+            throw new UnauthorizedException("Missing Authorization header");
+        }
         String token = authorizationHeader.startsWith("Bearer ")
                 ? authorizationHeader.substring(7)
                 : authorizationHeader;

@@ -33,6 +33,15 @@ public class McpServerConfigController {
         return ResponseEntity.ok(ApiResponse.ok(response));
     }
 
+    /** Update name, url, requiresAuth, and/or headers of an existing server. */
+    @PostMapping("/update")
+    public ResponseEntity<ApiResponse<McpServerResponse>> update(
+            @AuthenticationPrincipal User user,
+            @RequestBody @Valid McpServerUpdateRequest request) {
+        McpServerResponse response = mcpService.update(user, request);
+        return ResponseEntity.ok(ApiResponse.ok(response));
+    }
+
     @PostMapping("/delete")
     public ResponseEntity<ApiResponse<Void>> delete(
             @AuthenticationPrincipal User user,
@@ -65,3 +74,4 @@ public class McpServerConfigController {
         return ResponseEntity.ok(ApiResponse.ok(response));
     }
 }
+

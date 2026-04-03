@@ -56,4 +56,17 @@ public class UserSkillController {
         UserSkillResponse response = skillService.toggle(user, request);
         return ResponseEntity.ok(ApiResponse.ok(response));
     }
+
+    /**
+     * Fetch the full content of a single bundled skill file (Tier-3 lazy load).
+     * Content is not included in the list response to keep payloads small.
+     */
+    @PostMapping("/file/content")
+    public ResponseEntity<ApiResponse<SkillFileContentResponse>> getFileContent(
+            @AuthenticationPrincipal User user,
+            @RequestBody @Valid SkillFileContentRequest request) {
+        SkillFileContentResponse response = skillService.getFileContent(user, request);
+        return ResponseEntity.ok(ApiResponse.ok(response));
+    }
 }
+

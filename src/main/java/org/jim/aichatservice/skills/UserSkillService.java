@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 
@@ -18,6 +19,9 @@ import java.util.UUID;
 public class UserSkillService {
 
     private final UserSkillRepository repository;
+    private final UserSkillFileRepository fileRepository;
+
+    // ── Public API ────────────────────────────────────────────────────────────
 
     @Transactional
     public UserSkillResponse create(User user, UserSkillCreateRequest request) {
@@ -29,10 +33,17 @@ public class UserSkillService {
                 .name(request.name())
                 .description(request.description())
                 .body(request.body() != null ? request.body() : "")
+                .license(request.license())
+                .compatibility(request.compatibility())
+                .metadata(request.metadata())
+                .allowedTools(request.allowedTools())
                 .build();
         skill = repository.save(skill);
-        log.info("User skill created, userId={} name={}", user.getId(), skill.getName());
-        return toResponse(skill);
+
+        List<SkillFileResponse> fileResponses = createFiles(skill, request.files());
+
+        log.info("User skill created, userId={} name={} files={}", user.getId(), skill.getName(), fileResponses.size());
+        return toResponse(skill, fileResponses);
     }
 
     @Transactional(readOnly = true)
@@ -40,7 +51,7 @@ public class UserSkillService {
         List<UserSkillResponse> skills = repository
                 .findAllByUserIdOrderByCreatedAtAsc(user.getId())
                 .stream()
-                .map(this::toResponse)
+                .map(skill -> toResponse(skill, toFileResponses(fileRepository.findAllBySkillIdOrderByFilenameAsc(skill.getId()))))
                 .toList();
         return new UserSkillListResponse(skills);
     }
@@ -51,17 +62,31 @@ public class UserSkillService {
                 .orElseThrow(() -> new BadRequestException("Skill not found"));
         skill.setDescription(request.description());
         skill.setBody(request.body() != null ? request.body() : "");
+        skill.setLicense(request.license());
+        skill.setCompatibility(request.compatibility());
+        skill.setMetadata(request.metadata());
+        skill.setAllowedTools(request.allowedTools());
         skill.setUpdatedAt(Instant.now());
         skill = repository.save(skill);
-        log.info("User skill updated, userId={} id={}", user.getId(), request.id());
-        return toResponse(skill);
+
+        // Full replace semantics for files when the list is explicitly provided.
+        List<SkillFileResponse> fileResponses;
+        if (request.files() != null) {
+            fileRepository.deleteAllBySkillId(skill.getId());
+            fileResponses = createFiles(skill, request.files());
+        } else {
+            fileResponses = toFileResponses(fileRepository.findAllBySkillIdOrderByFilenameAsc(skill.getId()));
+        }
+
+        log.info("User skill updated, userId={} id={} files={}", user.getId(), request.id(), fileResponses.size());
+        return toResponse(skill, fileResponses);
     }
 
     @Transactional
     public void delete(User user, UserSkillDeleteRequest request) {
         UserSkill skill = repository.findByIdAndUserId(request.id(), user.getId())
                 .orElseThrow(() -> new BadRequestException("Skill not found"));
-        repository.delete(skill);
+        repository.delete(skill);  // files cascade via DB FK ON DELETE CASCADE
         log.info("User skill deleted, userId={} id={}", user.getId(), request.id());
     }
 
@@ -73,28 +98,91 @@ public class UserSkillService {
         skill.setUpdatedAt(Instant.now());
         skill = repository.save(skill);
         log.info("User skill toggled, userId={} id={} enabled={}", user.getId(), request.id(), request.enabled());
-        return toResponse(skill);
+        return toResponse(skill, toFileResponses(fileRepository.findAllBySkillIdOrderByFilenameAsc(skill.getId())));
     }
+
+    @Transactional(readOnly = true)
+    public SkillFileContentResponse getFileContent(User user, SkillFileContentRequest request) {
+        // Verify skill ownership
+        UserSkill skill = repository.findByIdAndUserId(request.skillId(), user.getId())
+                .orElseThrow(() -> new BadRequestException("Skill not found"));
+        UserSkillFile file = fileRepository.findBySkillIdAndFilename(skill.getId(), request.filename())
+                .orElseThrow(() -> new BadRequestException("File not found: " + request.filename()));
+        return new SkillFileContentResponse(file.getFilename(), file.getContent());
+    }
+
+    // ── Internal API (Python agent) ───────────────────────────────────────────
 
     @Transactional(readOnly = true)
     public UserSkillInternalListResponse listEnabledByUserId(Long userId) {
         List<UserSkillInternalListResponse.UserSkillInternalItem> skills = repository
                 .findAllByUserIdAndEnabledTrueOrderByCreatedAtAsc(userId)
                 .stream()
-                .map(s -> new UserSkillInternalListResponse.UserSkillInternalItem(
-                        s.getName(), s.getDescription(), s.getBody()))
+                .map(s -> {
+                    List<String> filenames = fileRepository.findAllBySkillIdOrderByFilenameAsc(s.getId())
+                            .stream()
+                            .map(UserSkillFile::getFilename)
+                            .toList();
+                    return new UserSkillInternalListResponse.UserSkillInternalItem(
+                            s.getName(), s.getDescription(), s.getBody(), filenames);
+                })
                 .toList();
         return new UserSkillInternalListResponse(skills);
     }
 
-    private UserSkillResponse toResponse(UserSkill skill) {
+    @Transactional(readOnly = true)
+    public SkillFileContentResponse getFileContentInternal(UUID skillId, String filename) {
+        UserSkillFile file = fileRepository.findBySkillIdAndFilename(skillId, filename)
+                .orElseThrow(() -> new BadRequestException("File not found: " + filename));
+        return new SkillFileContentResponse(file.getFilename(), file.getContent());
+    }
+
+    @Transactional(readOnly = true)
+    public SkillFileContentResponse getFileContentInternalByName(Long userId, String skillName, String filename) {
+        UserSkill skill = repository.findByUserIdAndName(userId, skillName)
+                .orElseThrow(() -> new BadRequestException("Skill not found: " + skillName));
+        UserSkillFile file = fileRepository.findBySkillIdAndFilename(skill.getId(), filename)
+                .orElseThrow(() -> new BadRequestException("File not found: " + filename));
+        return new SkillFileContentResponse(file.getFilename(), file.getContent());
+    }
+
+    // ── Helpers ───────────────────────────────────────────────────────────────
+
+    private List<SkillFileResponse> createFiles(UserSkill skill, List<SkillFileEntry> entries) {
+        if (entries == null || entries.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return entries.stream().map(entry -> {
+            UserSkillFile file = UserSkillFile.builder()
+                    .skill(skill)
+                    .filename(entry.filename())
+                    .content(entry.content() != null ? entry.content() : "")
+                    .build();
+            file = fileRepository.save(file);
+            return new SkillFileResponse(file.getId(), file.getFilename(), file.getCreatedAt(), file.getUpdatedAt());
+        }).toList();
+    }
+
+    private List<SkillFileResponse> toFileResponses(List<UserSkillFile> files) {
+        return files.stream()
+                .map(f -> new SkillFileResponse(f.getId(), f.getFilename(), f.getCreatedAt(), f.getUpdatedAt()))
+                .toList();
+    }
+
+    private UserSkillResponse toResponse(UserSkill skill, List<SkillFileResponse> files) {
         return new UserSkillResponse(
                 skill.getId(),
                 skill.getName(),
                 skill.getDescription(),
                 skill.getBody(),
                 skill.isEnabled(),
-                skill.getCreatedAt()
+                skill.getCreatedAt(),
+                skill.getLicense(),
+                skill.getCompatibility(),
+                skill.getMetadata(),
+                skill.getAllowedTools(),
+                files
         );
     }
 }
+

@@ -56,21 +56,42 @@ public interface UserMemoryRepository extends JpaRepository<UserMemory, UUID> {
     /**
      * Keyword fallback: full-text search over the JSONB value, ranked by recency.
      * Used when no embedding is available for the query.
+     *
+     * <p>The keyword is matched with a leading-and-trailing wildcard.  Special
+     * PostgreSQL ILIKE pattern characters ({@code %}, {@code _}, {@code \}) inside
+     * the keyword are escaped before binding so that user-supplied text is matched
+     * literally rather than treated as a wildcard pattern.</p>
      */
     @Query(value = """
             SELECT *
             FROM user_memories
             WHERE user_id     = :userId
               AND (:memoryType IS NULL OR memory_type = :memoryType)
-              AND value::text ILIKE '%' || :keyword || '%'
+              AND value::text ILIKE '%' || :keyword || '%' ESCAPE '\\'
             ORDER BY updated_at DESC
             LIMIT :limit
             """, nativeQuery = true)
     List<UserMemory> findByKeywordFallback(
             @Param("userId")     Long userId,
             @Param("memoryType") String memoryType,  // null = all types
-            @Param("keyword")    String keyword,
+            @Param("keyword")    String keyword,      // must be pre-escaped by caller
             @Param("limit")      int limit);
+
+    /**
+     * Fetch the single oldest memory entry of a given type for a user.
+     * Used by enforceCapacity to evict in O(1) instead of loading all rows.
+     */
+    @Query(value = """
+            SELECT *
+            FROM user_memories
+            WHERE user_id    = :userId
+              AND memory_type = :memoryType
+            ORDER BY created_at ASC
+            LIMIT 1
+            """, nativeQuery = true)
+    Optional<UserMemory> findOldestByUserIdAndMemoryType(
+            @Param("userId")     Long userId,
+            @Param("memoryType") String memoryType);
 
     /**
      * Recency fallback: return the most recently updated memories of a given type.

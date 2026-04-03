@@ -5,6 +5,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.jim.aichatservice.auth.TokenService;
 import org.jim.aichatservice.common.ApiResponse;
 import org.jim.aichatservice.common.exception.UnauthorizedException;
+import org.jim.aichatservice.skills.dto.SkillFileContentResponse;
+import org.jim.aichatservice.skills.dto.SkillFileInternalRequest;
 import org.jim.aichatservice.skills.dto.UserSkillInternalListResponse;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -28,7 +30,51 @@ public class UserSkillInternalController {
         return ResponseEntity.ok(ApiResponse.ok(response));
     }
 
+    /**
+     * Fetch a single skill file's content for Tier-3 lazy loading by the Python agent.
+     * Supports two lookup modes:
+     * - By skillId + filename
+     * - By userId + skillName + filename
+     */
+    @PostMapping("/file")
+    public ResponseEntity<ApiResponse<SkillFileContentResponse>> getFileContent(
+            @RequestHeader("Authorization") String authorizationHeader,
+            @RequestBody SkillFileInternalRequest request) {
+        validateInternalToken(authorizationHeader);
+        validateFilename(request.filename());
+        SkillFileContentResponse response;
+        if (request.skillId() != null) {
+            response = skillService.getFileContentInternal(request.skillId(), request.filename());
+        } else if (request.userId() != null && request.skillName() != null) {
+            response = skillService.getFileContentInternalByName(request.userId(), request.skillName(), request.filename());
+        } else {
+            throw new org.jim.aichatservice.common.exception.BadRequestException(
+                    "Provide either skillId or (userId + skillName)");
+        }
+        log.debug("Internal skill file fetched, filename={}", request.filename());
+        return ResponseEntity.ok(ApiResponse.ok(response));
+    }
+
+    /**
+     * Validate that a filename is a safe relative path with no traversal sequences.
+     * Rejects null, empty, absolute paths, and directory traversal patterns.
+     */
+    private void validateFilename(String filename) {
+        if (filename == null || filename.isBlank()) {
+            throw new org.jim.aichatservice.common.exception.BadRequestException("Filename must not be empty");
+        }
+        // Reject path traversal sequences, absolute paths, and null bytes
+        if (filename.contains("..") || filename.startsWith("/") || filename.startsWith("\\")
+                || filename.contains("\0")) {
+            throw new org.jim.aichatservice.common.exception.BadRequestException(
+                    "Invalid filename: path traversal is not allowed");
+        }
+    }
+
     private void validateInternalToken(String authorizationHeader) {
+        if (authorizationHeader == null || authorizationHeader.isBlank()) {
+            throw new UnauthorizedException("Missing Authorization header");
+        }
         String token = authorizationHeader.startsWith("Bearer ")
                 ? authorizationHeader.substring(7)
                 : authorizationHeader;
@@ -37,3 +83,4 @@ public class UserSkillInternalController {
         }
     }
 }
+

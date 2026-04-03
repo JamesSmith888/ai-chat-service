@@ -1,6 +1,45 @@
 package org.jim.aichatservice.quota;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 public interface AnonymousQuotaRepository extends JpaRepository<AnonymousQuota, String> {
+
+    /**
+     * Atomically increment message_count and return the new value.
+     * Uses a single DB round-trip to avoid the read-modify-write race present
+     * in the ORM-level increment approach.
+     *
+     * <p>Inserts a new row if the device does not yet have a quota record
+     * ({@code ON CONFLICT ... DO UPDATE}) so a separate {@code getOrCreate}
+     * call is unnecessary.</p>
+     */
+    @Modifying
+    @Query(value = """
+            INSERT INTO anonymous_quotas (device_id, message_count, created_at, updated_at)
+            VALUES (:deviceId, 1, NOW(), NOW())
+            ON CONFLICT (device_id) DO UPDATE
+                SET message_count = anonymous_quotas.message_count + 1,
+                    updated_at    = NOW()
+            """, nativeQuery = true)
+    void atomicIncrement(@Param("deviceId") String deviceId);
+
+    /**
+     * Atomically reset message_count to 0 and return the value that was reset.
+     * Called during quota transfer to avoid the read-modify-write race where a
+     * concurrent {@code increment} call could be lost.
+     *
+     * <p>Returns the number of rows updated (0 = no record existed, 1 = reset).
+     * Callers must query message_count separately if they need the pre-reset value;
+     * see {@link QuotaService#transfer} for the two-step atomic pattern.</p>
+     */
+    @Modifying
+    @Query(value = """
+            UPDATE anonymous_quotas
+            SET message_count = 0, updated_at = NOW()
+            WHERE device_id = :deviceId AND message_count > 0
+            """, nativeQuery = true)
+    int atomicReset(@Param("deviceId") String deviceId);
 }
