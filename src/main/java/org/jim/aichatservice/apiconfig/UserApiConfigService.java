@@ -54,6 +54,7 @@ public class UserApiConfigService {
                 .baseUrl(request.baseUrl())
                 .label(request.label())
                 .supportsVision(request.supportsVision() != null ? request.supportsVision() : true)
+                .enableThinking(request.enableThinking() != null ? request.enableThinking() : false)
                 .active(false) // must be explicitly activated — no auto-activate
                 .build();
         config = repository.save(config);
@@ -91,6 +92,9 @@ public class UserApiConfigService {
         }
         if (request.supportsVision() != null) {
             config.setSupportsVision(request.supportsVision());
+        }
+        if (request.enableThinking() != null) {
+            config.setEnableThinking(request.enableThinking());
         }
         config.setUpdatedAt(Instant.now());
         config = repository.save(config);
@@ -173,7 +177,8 @@ public class UserApiConfigService {
                         encryptor.decrypt(c.getEncryptedApiKey()),   // plaintext for Python
                         c.getModel(),
                         c.getBaseUrl(),
-                        c.isSupportsVision()
+                        c.isSupportsVision(),
+                        c.isEnableThinking()
                 ))
                 .orElse(null);
     }
@@ -196,7 +201,8 @@ public class UserApiConfigService {
                         encryptor.decrypt(c.getEncryptedApiKey()),
                         c.getModel(),
                         c.getBaseUrl(),
-                        c.isSupportsVision()
+                        c.isSupportsVision(),
+                        c.isEnableThinking()
                 ))
                 .orElse(null);
     }
@@ -245,6 +251,7 @@ public class UserApiConfigService {
                 config.isActive(),
                 config.isNeedsUpdate(),
                 config.isSupportsVision(),
+                config.isEnableThinking(),
                 config.getCreatedAt(),
                 config.getUpdatedAt()
         );

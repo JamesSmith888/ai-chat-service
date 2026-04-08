@@ -18,8 +18,8 @@ public record UserApiConfigCreateRequest(
 
         @NotBlank(message = "Provider is required")
         @Pattern(
-                regexp = "^(deepseek|openai|anthropic|google|custom|openrouter)$",
-                message = "Provider must be one of: deepseek, openai, anthropic, google, custom, openrouter"
+                regexp = "^(deepseek|openai|anthropic|google|custom|openrouter|minimax)$",
+                message = "Provider must be one of: deepseek, openai, anthropic, google, custom, openrouter, minimax"
         )
         String provider,
 
@@ -44,5 +44,11 @@ public record UserApiConfigCreateRequest(
          * Whether the selected model supports multimodal (vision) input.
          * Defaults to {@code true} when null.
          */
-        Boolean supportsVision
+        Boolean supportsVision,
+
+        /**
+         * Whether to enable extended thinking / chain-of-thought for the selected model.
+         * Defaults to {@code false} when null — thinking is opt-in.
+         */
+        Boolean enableThinking
 ) {}

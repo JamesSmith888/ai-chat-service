@@ -43,5 +43,10 @@ public record UserApiConfigUpdateRequest(
         /**
          * Vision capability flag.  Null = keep existing value.
          */
-        Boolean supportsVision
+        Boolean supportsVision,
+
+        /**
+         * Extended thinking toggle.  Null = keep existing value.
+         */
+        Boolean enableThinking
 ) {}

@@ -87,6 +87,19 @@ public class UserApiConfig {
     @Builder.Default
     private boolean supportsVision = true;
 
+    /**
+     * Whether extended thinking / chain-of-thought is enabled for this configuration.
+     * Defaults to false — thinking is opt-in and must be explicitly enabled by the user.
+     * When true, the Python agent injects provider-specific reasoning parameters
+     * ({@code reasoning: {enabled: true}} for OpenRouter, {@code enable_thinking: true}
+     * for DeepSeek) before each LLM call.  Increases response quality at the cost of
+     * higher latency and token usage.
+     */
+    @Setter
+    @Column(name = "enable_thinking", nullable = false, columnDefinition = "boolean default false")
+    @Builder.Default
+    private boolean enableThinking = false;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     @Builder.Default
     private Instant createdAt = Instant.now();

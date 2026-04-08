@@ -28,7 +28,7 @@
 
 | 文档 | 内容 |
 |------|------|
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 技术栈、目录结构、Flyway 迁移版本表（V1–V15）|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 技术栈、目录结构、Flyway 迁移版本表（V1–V18）|
 | [docs/API_REFERENCE.md](docs/API_REFERENCE.md) | 所有 REST 端点（Auth/Quota/MCP/Skills/ApiConfig/Memory/WebSearch/Subscription/Marketplace）|
 | [docs/SECURITY.md](docs/SECURITY.md) | JwtFilter 行为、SecurityConfig 授权规则、AES-256-GCM 加密、内部 JWT |
 | [docs/CODING_STANDARDS.md](docs/CODING_STANDARDS.md) | 包结构、REST 规范、Controller 格式、DB 迁移、错误处理、日志、测试 |

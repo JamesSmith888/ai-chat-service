@@ -15,5 +15,6 @@ public record UserApiConfigInternalResponse(
         String apiKey,    // plaintext — internal use only, never log
         String model,
         String baseUrl,
-        boolean supportsVision
+        boolean supportsVision,
+        boolean enableThinking
 ) {}
