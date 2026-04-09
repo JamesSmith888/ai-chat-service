@@ -73,7 +73,7 @@ ai-chat-service/
 │   │   │   └── config/                 # 配置（SecurityConfig / JacksonConfig / JpaConfig / AgentClientConfig）
 │   │   └── resources/
 │   │       ├── application.yml
-│   │       └── db/migration/           # Flyway 迁移脚本（V1–V15）
+│   │       └── db/migration/           # Flyway 迁移脚本（V1–V20）
 │   └── test/
 └── .env.example
 ```
@@ -97,3 +97,8 @@ ai-chat-service/
 | V13 | `add_client_tools_skills`（更新 amap-navigation；新增 phone-call/sms/web-browser/app-launcher）|
 | V14 | `add_is_builtin_to_marketplace_items`（标记 5 个内置 client-tool skills）|
 | V15 | `create_subscriptions`（`user_subscriptions` + `push_notification_contents`）|
+| V16 | `skills_multifile_frontmatter`（`user_skill_files` 表；SKILL.md 多文件支持）|
+| V17 | `mcp_server_headers`（MCP server 自定义 HTTP headers 支持）|
+| V18 | `add_enable_thinking_to_user_api_configs`（`enable_thinking BOOLEAN NOT NULL DEFAULT FALSE`）|
+| V19 | `add_word_count_control_skill`（新增内置 skill：字数精准控制，`is_builtin=TRUE`）|
+| V20 | `add_full_draft_verify_skill`（新增内置 skill：全文写完再验收，`is_builtin=FALSE`）|

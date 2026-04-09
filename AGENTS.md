@@ -76,6 +76,7 @@
 8. **SQL 关键词搜索安全**：所有向 `ILIKE` 传递用户输入的查询必须先通过 `escapeLikeKeyword()` 转义 `\`、`%`、`_`，并在 JPQL/原生查询中加 `ESCAPE '\\'`，防止通配符注入导致全表扫描
 9. **并发写操作使用原子查询**：计数器递增（如匿名配额 `message_count`）和评分写操作必须使用 `@Modifying` 原生 `UPDATE ... SET count = count + 1` 或 `INSERT ... ON CONFLICT DO UPDATE`，禁止 read-modify-write 模式（存在竞态条件）
 10. **内存容量清理使用 O(1) 查询**：`enforceCapacity()` 等容量管理方法应使用 `findOldestBy...OrderByCreatedAtAsc LIMIT 1` 删除最旧记录，禁止加载全量列表再取末位（O(N) 内存开销）
+11. **Skills ↔ Marketplace 双向清理**：`UserSkillService.delete()` 在删除 `user_skills` 记录后，必须通过 `MarketplaceItemRepository.findByItemTypeAndName("SKILL", name)` 查找对应 marketplace item，若该用户存在 `marketplace_installs` 记录则一并删除并 `decrementInstallCount()`。此路径直接注入 `MarketplaceItemRepository` + `MarketplaceInstallRepository`（不通过 `MarketplaceService`），避免循环 Bean 依赖。反向路径（`MarketplaceService.uninstall()` 删除 marketplace install 后调用 `skillService.deleteByNameIfExists()`）保持不变
 
 ---
 

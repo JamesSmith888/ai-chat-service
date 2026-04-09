@@ -3,6 +3,8 @@ package org.jim.aichatservice.skills;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jim.aichatservice.common.exception.BadRequestException;
+import org.jim.aichatservice.marketplace.MarketplaceInstallRepository;
+import org.jim.aichatservice.marketplace.MarketplaceItemRepository;
 import org.jim.aichatservice.skills.dto.*;
 import org.jim.aichatservice.user.User;
 import org.springframework.stereotype.Service;
@@ -20,6 +22,8 @@ public class UserSkillService {
 
     private final UserSkillRepository repository;
     private final UserSkillFileRepository fileRepository;
+    private final MarketplaceItemRepository marketplaceItemRepository;
+    private final MarketplaceInstallRepository marketplaceInstallRepository;
 
     // ── Public API ────────────────────────────────────────────────────────────
 
@@ -86,8 +90,30 @@ public class UserSkillService {
     public void delete(User user, UserSkillDeleteRequest request) {
         UserSkill skill = repository.findByIdAndUserId(request.id(), user.getId())
                 .orElseThrow(() -> new BadRequestException("Skill not found"));
+        String skillName = skill.getName();
         repository.delete(skill);  // files cascade via DB FK ON DELETE CASCADE
         log.info("User skill deleted, userId={} id={}", user.getId(), request.id());
+
+        // If this skill was installed from the marketplace, clean up the install
+        // record so the item's status correctly reverts to "not installed" in the
+        // marketplace UI.  We access the repositories directly (rather than via
+        // MarketplaceService) to avoid a circular Spring bean dependency.
+        marketplaceItemRepository.findByItemTypeAndName("SKILL", skillName).ifPresent(item -> {
+            if (marketplaceInstallRepository.existsByUserIdAndItemId(user.getId(), item.getId())) {
+                marketplaceInstallRepository.deleteByUserIdAndItemId(user.getId(), item.getId());
+                marketplaceItemRepository.decrementInstallCount(item.getId());
+                log.info("Marketplace install cleaned up after skill delete, userId={} itemId={} name={}",
+                        user.getId(), item.getId(), skillName);
+            }
+        });
+    }
+
+    @Transactional
+    public void deleteByNameIfExists(User user, String name) {
+        repository.findByUserIdAndName(user.getId(), name).ifPresent(skill -> {
+            repository.delete(skill);  // files cascade via DB FK ON DELETE CASCADE
+            log.info("User skill deleted via marketplace uninstall, userId={} name={}", user.getId(), name);
+        });
     }
 
     @Transactional

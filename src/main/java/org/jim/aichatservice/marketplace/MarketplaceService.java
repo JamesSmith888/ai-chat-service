@@ -170,6 +170,11 @@ public class MarketplaceService {
         installRepository.deleteByUserIdAndItemId(user.getId(), item.getId());
         itemRepository.decrementInstallCount(item.getId());
 
+        // Remove the corresponding user_skills entry created during install.
+        if ("SKILL".equals(item.getItemType())) {
+            skillService.deleteByNameIfExists(user, item.getName());
+        }
+
         log.info("Marketplace item uninstalled, userId={} itemId={}", user.getId(), item.getId());
     }
 

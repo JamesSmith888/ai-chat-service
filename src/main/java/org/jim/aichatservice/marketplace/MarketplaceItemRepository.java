@@ -64,6 +64,8 @@ public interface MarketplaceItemRepository extends JpaRepository<MarketplaceItem
 
     boolean existsByItemTypeAndName(String itemType, String name);
 
+    Optional<MarketplaceItem> findByItemTypeAndName(String itemType, String name);
+
     // ── Atomic counter updates ────────────────────────────────────────────
 
     @Modifying
