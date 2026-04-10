@@ -43,7 +43,7 @@ public class UserApiConfigService {
      *
      * <p>Multiple keys for the same provider are allowed since V10.
      */
-    @Transactional
+    @Transactional(timeout = 30)
     public UserApiConfigResponse create(User user, UserApiConfigCreateRequest request) {
         String encryptedKey = encryptor.encrypt(request.apiKey());
         UserApiConfig config = UserApiConfig.builder()
@@ -69,7 +69,7 @@ public class UserApiConfigService {
      * values are ignored (keep existing).  The {@code active} state is NOT
      * changed here; use {@link #activate} / {@link #deactivateAll} instead.
      */
-    @Transactional
+    @Transactional(timeout = 30)
     public UserApiConfigResponse update(User user, UserApiConfigUpdateRequest request) {
         UserApiConfig config = repository.findByIdAndUserId(request.id(), user.getId())
                 .orElseThrow(() -> new BadRequestException("API config not found"));
@@ -118,7 +118,7 @@ public class UserApiConfigService {
     /**
      * Activate a config and deactivate all others (single-active invariant).
      */
-    @Transactional
+    @Transactional(timeout = 30)
     public UserApiConfigResponse activate(User user, UserApiConfigActivateRequest request) {
         UserApiConfig config = repository.findByIdAndUserId(request.id(), user.getId())
                 .orElseThrow(() -> new BadRequestException("API config not found"));
@@ -140,14 +140,14 @@ public class UserApiConfigService {
      * Deactivates all configs for the user ("use platform default" mode).
      * Does not delete anything; the user can re-activate a config at any time.
      */
-    @Transactional
+    @Transactional(timeout = 30)
     public void deactivateAll(User user) {
         repository.deactivateAllByUserId(user.getId());
         log.info("all api configs deactivated, userId={}", user.getId());
         invalidatePythonCacheAsync(String.valueOf(user.getId()));
     }
 
-    @Transactional
+    @Transactional(timeout = 30)
     public void delete(User user, UserApiConfigDeleteRequest request) {
         UserApiConfig config = repository.findByIdAndUserId(request.id(), user.getId())
                 .orElseThrow(() -> new BadRequestException("API config not found"));
@@ -211,7 +211,7 @@ public class UserApiConfigService {
      * Flags the active config as needing an update.
      * Called by the Python agent when it receives an authentication error from the LLM provider.
      */
-    @Transactional
+    @Transactional(timeout = 30)
     public void flagActiveAsNeedsUpdate(Long userId) {
         repository.flagActiveAsNeedsUpdate(userId);
         log.warn("api config flagged as needs_update, userId={}", userId);

@@ -30,7 +30,7 @@ public class McpServerConfigService {
 
     // ── Public API ────────────────────────────────────────────────────────────
 
-    @Transactional
+    @Transactional(timeout = 30)
     public McpServerResponse create(User user, McpServerCreateRequest request) {
         if (repository.existsByUserIdAndName(user.getId(), request.name())) {
             throw new BadRequestException("MCP server name already exists: " + request.name());
@@ -57,7 +57,7 @@ public class McpServerConfigService {
         return new McpServerListResponse(servers);
     }
 
-    @Transactional
+    @Transactional(timeout = 30)
     public McpServerResponse update(User user, McpServerUpdateRequest request) {
         McpServerConfig config = repository.findByIdAndUserId(request.id(), user.getId())
                 .orElseThrow(() -> new BadRequestException("MCP server not found"));
@@ -86,7 +86,7 @@ public class McpServerConfigService {
         return toResponse(config);
     }
 
-    @Transactional
+    @Transactional(timeout = 30)
     public void delete(User user, McpServerDeleteRequest request) {
         McpServerConfig config = repository.findByIdAndUserId(request.id(), user.getId())
                 .orElseThrow(() -> new BadRequestException("MCP server not found"));
@@ -94,7 +94,7 @@ public class McpServerConfigService {
         log.info("MCP server config deleted, userId={} id={}", user.getId(), request.id());
     }
 
-    @Transactional
+    @Transactional(timeout = 30)
     public McpServerResponse toggle(User user, McpServerToggleRequest request) {
         McpServerConfig config = repository.findByIdAndUserId(request.id(), user.getId())
                 .orElseThrow(() -> new BadRequestException("MCP server not found"));
@@ -105,7 +105,7 @@ public class McpServerConfigService {
         return toResponse(config);
     }
 
-    @Transactional
+    @Transactional(timeout = 30)
     public McpServerImportResponse importServers(User user, McpServerImportRequest request) {
         int imported = 0;
         List<String> skippedNames = new ArrayList<>();

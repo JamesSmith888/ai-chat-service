@@ -14,6 +14,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
 
 /**
@@ -36,7 +38,7 @@ public class MemoryService {
 
     // ── PUT (upsert) ─────────────────────────────────────────────────────────
 
-    @Transactional
+    @Transactional(timeout = 30)
     public MemoryResponse put(Long userId, MemoryPutRequest req) {
         if (req.value() == null || req.value().isEmpty()) {
             throw new BadRequestException("Memory value must not be empty");
@@ -158,8 +160,19 @@ public class MemoryService {
             return null;
         });
 
-        // Await all — join() is fine on virtual threads, no deadlock risk
-        CompletableFuture.allOf(profileF, notesF, episodicF, proceduralF, summaryF).join();
+        // Await all with a hard timeout: if any DB query hangs we fail fast
+        // rather than pinning a request thread indefinitely.
+        try {
+            CompletableFuture.allOf(profileF, notesF, episodicF, proceduralF, summaryF)
+                    .orTimeout(10, TimeUnit.SECONDS)
+                    .join();
+        } catch (java.util.concurrent.CompletionException ce) {
+            Throwable cause = ce.getCause();
+            if (cause instanceof TimeoutException) {
+                log.error("batch retrieve timed out after 10 s, userId={}", userId);
+            }
+            throw ce;
+        }
 
         List<MemoryResponse> profile    = profileF.join();
         List<MemoryResponse> notes      = notesF.join();
@@ -196,7 +209,7 @@ public class MemoryService {
 
     // ── DELETE (internal) ─────────────────────────────────────────────────────
 
-    @Transactional
+    @Transactional(timeout = 30)
     public void delete(Long userId, MemoryDeleteRequest req) {
         repository.deleteByUserIdAndMemoryTypeAndNamespaceAndMemKey(
                 userId, req.memoryType(), req.namespace(), req.memKey());
@@ -205,7 +218,7 @@ public class MemoryService {
 
     // ── DELETE BY ID (user-facing) ────────────────────────────────────────────
 
-    @Transactional
+    @Transactional(timeout = 30)
     public void deleteById(Long userId, UUID memoryId) {
         UserMemory memory = repository.findById(memoryId)
                 .filter(m -> m.getUser().getId().equals(userId))
@@ -216,7 +229,7 @@ public class MemoryService {
 
     // ── CLEAR ALL (user-facing + account deletion) ────────────────────────────
 
-    @Transactional
+    @Transactional(timeout = 30)
     public void clearAll(Long userId) {
         repository.deleteAllByUserId(userId);
         log.info("All memories cleared, userId={}", userId);
@@ -299,13 +312,28 @@ public class MemoryService {
     }
 
     /**
-     * Convert a List&lt;Double&gt; to a PostgreSQL array literal suitable for
+     * Convert a {@code List<Double>} to a PostgreSQL array literal suitable for
      * a native query parameter, e.g. {@code {0.1,0.2,0.3}}.
+     *
+     * <p>Only finite IEEE 754 values are accepted.  {@code Infinity}, {@code -Infinity},
+     * and {@code NaN} are rejected with an {@link IllegalArgumentException} because
+     * {@link Double#toString} renders them as bare identifiers ({@code "Infinity"} etc.)
+     * which PostgreSQL interprets as column references inside a native-query context,
+     * creating a potential SQL-injection vector through the embedding pipeline.</p>
      */
     private static String toPgArrayLiteral(List<Double> vec) {
-        return "{" + vec.stream()
-                .map(d -> Double.toString(d))
-                .collect(Collectors.joining(",")) + "}";
+        StringBuilder sb = new StringBuilder("{");
+        for (int i = 0; i < vec.size(); i++) {
+            double d = vec.get(i);
+            if (!Double.isFinite(d)) {
+                throw new IllegalArgumentException(
+                        "Embedding vector contains a non-finite value at index " + i + ": " + d);
+            }
+            if (i > 0) sb.append(',');
+            sb.append(d);
+        }
+        sb.append('}');
+        return sb.toString();
     }
 
     /**

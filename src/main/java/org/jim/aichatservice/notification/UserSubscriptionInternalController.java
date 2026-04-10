@@ -29,9 +29,8 @@ public class UserSubscriptionInternalController {
     @PostMapping("/create")
     public ResponseEntity<ApiResponse<SubscriptionResponse>> create(
             @RequestHeader("Authorization") String authorizationHeader,
-            @RequestHeader("X-User-Id") Long userId,
             @RequestBody @Valid InternalCreateSubscriptionRequest request) {
-        validateInternalToken(authorizationHeader);
+        Long userId = validateAndExtractUserId(authorizationHeader);
         SubscriptionResponse response = subscriptionService.createInternal(userId, request);
         log.info("subscription created via internal API, userId={} name={}", userId, request.name());
         return ResponseEntity.ok(ApiResponse.ok(response));
@@ -40,15 +39,14 @@ public class UserSubscriptionInternalController {
     @PostMapping("/update")
     public ResponseEntity<ApiResponse<SubscriptionResponse>> update(
             @RequestHeader("Authorization") String authorizationHeader,
-            @RequestHeader("X-User-Id") Long userId,
             @RequestBody @Valid UpdateSubscriptionRequest request) {
-        validateInternalToken(authorizationHeader);
+        Long userId = validateAndExtractUserId(authorizationHeader);
         SubscriptionResponse response = subscriptionService.updateInternal(userId, request);
         log.info("subscription updated via internal API, userId={} id={}", userId, request.id());
         return ResponseEntity.ok(ApiResponse.ok(response));
     }
 
-    private void validateInternalToken(String authorizationHeader) {
+    private Long validateAndExtractUserId(String authorizationHeader) {
         if (authorizationHeader == null || authorizationHeader.isBlank()) {
             throw new UnauthorizedException("Missing Authorization header");
         }
@@ -58,5 +56,10 @@ public class UserSubscriptionInternalController {
         if (!tokenService.isInternalTokenValid(token)) {
             throw new UnauthorizedException("Invalid internal service token");
         }
+        Long userId = tokenService.extractInternalUserId(token);
+        if (userId == null) {
+            throw new UnauthorizedException("Internal token missing required uid claim");
+        }
+        return userId;
     }
 }

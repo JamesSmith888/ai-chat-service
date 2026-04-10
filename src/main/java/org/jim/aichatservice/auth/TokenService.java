@@ -95,6 +95,30 @@ public class TokenService {
         }
     }
 
+    /**
+     * Extract the {@code "uid"} claim embedded by the Python agent when it issues
+     * a per-user internal token.  Returns {@code null} if the claim is absent
+     * (e.g. older tokens or service-level tokens without a user context).
+     */
+    public Long extractInternalUserId(String token) {
+        try {
+            Claims claims = Jwts.parser()
+                    .verifyWith(internalKey)
+                    .build()
+                    .parseSignedClaims(token)
+                    .getPayload();
+            Object value = claims.get("uid");
+            if (value instanceof Integer i) return i.longValue();
+            if (value instanceof Long l) return l;
+            if (value instanceof String s && !s.isBlank()) {
+                try { return Long.parseLong(s); } catch (NumberFormatException ignored) {}
+            }
+            return null;
+        } catch (JwtException | IllegalArgumentException e) {
+            return null;
+        }
+    }
+
     public Long extractUserId(String token) {
         Object value = parseClaims(token).get("userId");
         if (value instanceof Integer i) return i.longValue();

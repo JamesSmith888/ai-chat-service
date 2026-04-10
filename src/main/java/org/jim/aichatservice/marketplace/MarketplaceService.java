@@ -123,7 +123,7 @@ public class MarketplaceService {
 
     // ── User actions ──────────────────────────────────────────────────────
 
-    @Transactional
+    @Transactional(timeout = 30)
     public void install(User user, MarketplaceInstallRequest req) {
         MarketplaceItem item = itemRepository.findByIdAndStatus(req.itemId(), "active")
                 .orElseThrow(() -> new BadRequestException("Marketplace item not found or unavailable"));
@@ -158,7 +158,7 @@ public class MarketplaceService {
                 user.getId(), item.getId(), item.getItemType(), item.getName());
     }
 
-    @Transactional
+    @Transactional(timeout = 30)
     public void uninstall(User user, MarketplaceUninstallRequest req) {
         MarketplaceItem item = itemRepository.findById(req.itemId())
                 .orElseThrow(() -> new BadRequestException("Marketplace item not found"));
@@ -178,7 +178,7 @@ public class MarketplaceService {
         log.info("Marketplace item uninstalled, userId={} itemId={}", user.getId(), item.getId());
     }
 
-    @Transactional
+    @Transactional(timeout = 30)
     public void rate(User user, MarketplaceRateRequest req) {
         MarketplaceItem item = itemRepository.findById(req.itemId())
                 .orElseThrow(() -> new BadRequestException("Marketplace item not found"));

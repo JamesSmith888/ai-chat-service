@@ -71,7 +71,7 @@
 3. **所有请求参数封装为 Request 对象**，所有响应封装为 `ApiResponse<T>`
 4. **Controller 方法体禁止业务逻辑**，全部下沉到 Service
 5. **鉴权在过滤器层统一完成**，Service 层不做鉴权判断
-6. **内部端点鉴权**：所有 `*InternalController.validateInternalToken(String authHeader)` 必须在调用 `startsWith("Bearer ")` 前先判断 `authHeader == null || authHeader.isBlank()`，否则 NPE 会返回 500 而非 401
+6. **内部端点鉴权**：所有 `*InternalController` 使用 `validateAndExtractUserId(String authHeader)` 从内部 JWT 的 `uid` Claim 中提取 `Long` 型 userId，并返回 401 若 Claim 缺失或签名无效（`extractInternalUserId` 在 `TokenService.java`）。禁止读取 `@RequestHeader("X-User-Id")` 作为身份标识——该 Header 可被服务内部任意伪造（OWASP A01）。实现模式：① 调用 `validateAndExtractUserId(authHeader)` 获得 userId；② 若返回 `null` 则直接 `return ApiResponse.unauthorized()`；③ 以该 userId 进行业务逻辑。所有 `*InternalController.validateInternalToken(String authHeader)` 的旧接口已废弃，禁止新增调用。注意 `authHeader == null || authHeader.isBlank()` 仍须在 `startsWith("Bearer ")` 前判断以防 NPE
 7. **路径遍历防护**：所有接受文件名参数的内部端点（如 `UserSkillInternalController`）必须调用 `validateFilename()` 拒绝包含 `..`、`/`、`\`、`\0` 字符的输入，防止目录穿越攻击
 8. **SQL 关键词搜索安全**：所有向 `ILIKE` 传递用户输入的查询必须先通过 `escapeLikeKeyword()` 转义 `\`、`%`、`_`，并在 JPQL/原生查询中加 `ESCAPE '\\'`，防止通配符注入导致全表扫描
 9. **并发写操作使用原子查询**：计数器递增（如匿名配额 `message_count`）和评分写操作必须使用 `@Modifying` 原生 `UPDATE ... SET count = count + 1` 或 `INSERT ... ON CONFLICT DO UPDATE`，禁止 read-modify-write 模式（存在竞态条件）

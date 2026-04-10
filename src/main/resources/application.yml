@@ -39,7 +39,7 @@ spring:
     execution:
       pool:
         core-size: 2
-        max-size: 3                    # Caps @Async threads; batchRetrieve(5) + async(3) = 8 ≤ budget
+        max-size: 3                   # batchRetrieve(5) + parallel @Async ops + headroom for bursts
         queue-capacity: 100
       thread-name-prefix: async-
 
@@ -57,6 +57,9 @@ agent:
 
 apikey:
   encryption:
-    # Override with API_KEY_ENCRYPTION_SECRET env var in production.
-    # Default is a dev-only key — never use this value outside local development.
-    secret: ${API_KEY_ENCRYPTION_SECRET:1stD4DYN5mtq0n5v37QLZjyoyDus6qFaxmI+pLsolHM=}
+    # Must be set explicitly via API_KEY_ENCRYPTION_SECRET environment variable.
+    # No default: the application will fail to start if this variable is absent,
+    # which is the correct behaviour — there is no safe fallback for an
+    # encryption key that protects all stored user API Keys.
+    # Generate with: openssl rand -base64 32
+    secret: ${API_KEY_ENCRYPTION_SECRET}

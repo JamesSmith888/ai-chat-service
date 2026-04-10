@@ -22,9 +22,8 @@ public class UserSkillInternalController {
 
     @PostMapping("/list")
     public ResponseEntity<ApiResponse<UserSkillInternalListResponse>> listEnabledSkills(
-            @RequestHeader("Authorization") String authorizationHeader,
-            @RequestHeader("X-User-Id") Long userId) {
-        validateInternalToken(authorizationHeader);
+            @RequestHeader("Authorization") String authorizationHeader) {
+        Long userId = validateAndExtractUserId(authorizationHeader);
         UserSkillInternalListResponse response = skillService.listEnabledByUserId(userId);
         log.info("Internal user skill list fetched, userId={} count={}", userId, response.skills().size());
         return ResponseEntity.ok(ApiResponse.ok(response));
@@ -40,8 +39,13 @@ public class UserSkillInternalController {
     public ResponseEntity<ApiResponse<SkillFileContentResponse>> getFileContent(
             @RequestHeader("Authorization") String authorizationHeader,
             @RequestBody SkillFileInternalRequest request) {
-        validateInternalToken(authorizationHeader);
+        Long tokenUserId = validateAndExtractUserId(authorizationHeader);
         validateFilename(request.filename());
+        // When looking up by userId + skillName, verify the request userId matches
+        // the caller's token uid to prevent one user from fetching another's skills.
+        if (request.userId() != null && !request.userId().equals(tokenUserId)) {
+            throw new UnauthorizedException("Token uid does not match request userId");
+        }
         SkillFileContentResponse response;
         if (request.skillId() != null) {
             response = skillService.getFileContentInternal(request.skillId(), request.filename());
@@ -71,7 +75,7 @@ public class UserSkillInternalController {
         }
     }
 
-    private void validateInternalToken(String authorizationHeader) {
+    private Long validateAndExtractUserId(String authorizationHeader) {
         if (authorizationHeader == null || authorizationHeader.isBlank()) {
             throw new UnauthorizedException("Missing Authorization header");
         }
@@ -81,6 +85,11 @@ public class UserSkillInternalController {
         if (!tokenService.isInternalTokenValid(token)) {
             throw new UnauthorizedException("Invalid internal service token");
         }
+        Long userId = tokenService.extractInternalUserId(token);
+        if (userId == null) {
+            throw new UnauthorizedException("Internal token missing required uid claim");
+        }
+        return userId;
     }
 }
 

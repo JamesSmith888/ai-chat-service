@@ -31,9 +31,8 @@ public class UserSearchConfigInternalController {
      */
     @PostMapping("/active")
     public ResponseEntity<ApiResponse<UserSearchConfigInternalResponse>> getActive(
-            @RequestHeader("Authorization") String authorizationHeader,
-            @RequestHeader("X-User-Id") Long userId) {
-        validateInternalToken(authorizationHeader);
+            @RequestHeader("Authorization") String authorizationHeader) {
+        Long userId = validateAndExtractUserId(authorizationHeader);
         UserSearchConfigInternalResponse response = searchConfigService.getActiveForInternal(userId);
         log.info("internal web search config fetched, userId={} hasConfig={}", userId, response != null);
         return ResponseEntity.ok(ApiResponse.ok(response));
@@ -41,7 +40,7 @@ public class UserSearchConfigInternalController {
 
     // ── Token validation (same pattern as all other internal controllers) ────
 
-    private void validateInternalToken(String authorizationHeader) {
+    private Long validateAndExtractUserId(String authorizationHeader) {
         if (authorizationHeader == null || authorizationHeader.isBlank()) {
             throw new UnauthorizedException("Missing Authorization header");
         }
@@ -51,5 +50,10 @@ public class UserSearchConfigInternalController {
         if (!tokenService.isInternalTokenValid(token)) {
             throw new UnauthorizedException("Invalid internal service token");
         }
+        Long userId = tokenService.extractInternalUserId(token);
+        if (userId == null) {
+            throw new UnauthorizedException("Internal token missing required uid claim");
+        }
+        return userId;
     }
 }

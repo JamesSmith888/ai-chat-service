@@ -34,9 +34,8 @@ public class UserApiConfigInternalController {
      */
     @PostMapping("/active")
     public ResponseEntity<ApiResponse<UserApiConfigInternalResponse>> getActive(
-            @RequestHeader("Authorization") String authorizationHeader,
-            @RequestHeader("X-User-Id") Long userId) {
-        validateInternalToken(authorizationHeader);
+            @RequestHeader("Authorization") String authorizationHeader) {
+        Long userId = validateAndExtractUserId(authorizationHeader);
         UserApiConfigInternalResponse response = apiConfigService.getActiveForInternal(userId);
         log.info("internal api config fetched, userId={} hasConfig={}", userId, response != null);
         return ResponseEntity.ok(ApiResponse.ok(response));
@@ -49,9 +48,8 @@ public class UserApiConfigInternalController {
      */
     @PostMapping("/flag-needs-update")
     public ResponseEntity<ApiResponse<Void>> flagNeedsUpdate(
-            @RequestHeader("Authorization") String authorizationHeader,
-            @RequestHeader("X-User-Id") Long userId) {
-        validateInternalToken(authorizationHeader);
+            @RequestHeader("Authorization") String authorizationHeader) {
+        Long userId = validateAndExtractUserId(authorizationHeader);
         apiConfigService.flagActiveAsNeedsUpdate(userId);
         return ResponseEntity.ok(ApiResponse.ok(null));
     }
@@ -69,9 +67,8 @@ public class UserApiConfigInternalController {
     @PostMapping("/by-id")
     public ResponseEntity<ApiResponse<UserApiConfigInternalResponse>> getById(
             @RequestHeader("Authorization") String authorizationHeader,
-            @RequestHeader("X-User-Id") Long userId,
             @RequestBody @Valid UserApiConfigByIdRequest request) {
-        validateInternalToken(authorizationHeader);
+        Long userId = validateAndExtractUserId(authorizationHeader);
         UserApiConfigInternalResponse response = apiConfigService.getByIdForInternal(userId, request.configId());
         if (response == null) {
             log.warn("internal api config by-id not found, userId={} configId={}", userId, request.configId());
@@ -81,7 +78,7 @@ public class UserApiConfigInternalController {
         return ResponseEntity.ok(ApiResponse.ok(response));
     }
 
-    private void validateInternalToken(String authorizationHeader) {
+    private Long validateAndExtractUserId(String authorizationHeader) {
         if (authorizationHeader == null || authorizationHeader.isBlank()) {
             throw new UnauthorizedException("Missing Authorization header");
         }
@@ -91,5 +88,10 @@ public class UserApiConfigInternalController {
         if (!tokenService.isInternalTokenValid(token)) {
             throw new UnauthorizedException("Invalid internal service token");
         }
+        Long userId = tokenService.extractInternalUserId(token);
+        if (userId == null) {
+            throw new UnauthorizedException("Internal token missing required uid claim");
+        }
+        return userId;
     }
 }

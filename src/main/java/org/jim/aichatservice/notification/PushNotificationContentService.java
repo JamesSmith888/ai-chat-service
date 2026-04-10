@@ -51,19 +51,19 @@ public class PushNotificationContentService {
         return toResponse(c, true);
     }
 
-    @Transactional
+    @Transactional(timeout = 30)
     public void markRead(Long userId, Long id) {
         int updated = repository.markReadByIdAndUserId(id, userId);
         if (updated == 0) throw new BadRequestException("通知不存在");
     }
 
-    @Transactional
+    @Transactional(timeout = 30)
     public void markAllRead(Long userId) {
         repository.markAllReadByUserId(userId);
     }
 
     /** Called by the scheduler after Python returns generated content. */
-    @Transactional
+    @Transactional(timeout = 30)
     public PushNotificationContent save(
             User user,
             UserSubscription subscription,

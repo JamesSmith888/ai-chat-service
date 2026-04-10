@@ -41,7 +41,7 @@ public class UserSearchConfigService {
      * is updated and it becomes active (all others deactivated).  Otherwise a
      * new record is created and activated immediately.
      */
-    @Transactional
+    @Transactional(timeout = 30)
     public UserSearchConfigResponse save(User user, UserSearchConfigSaveRequest request) {
         String encryptedKey = encryptor.encrypt(request.apiKey());
 
@@ -88,7 +88,7 @@ public class UserSearchConfigService {
     /**
      * Activate a specific config; deactivate all others.
      */
-    @Transactional
+    @Transactional(timeout = 30)
     public UserSearchConfigResponse activate(User user, UserSearchConfigActivateRequest request) {
         UserSearchConfig config = repository.findByIdAndUserId(request.id(), user.getId())
                 .orElseThrow(() -> new BadRequestException("Web search config not found"));
@@ -106,14 +106,14 @@ public class UserSearchConfigService {
     /**
      * Deactivate all configs for the user (revert to DuckDuckGo / server default).
      */
-    @Transactional
+    @Transactional(timeout = 30)
     public void deactivateAll(User user) {
         repository.deactivateAllByUserId(user.getId());
         log.info("all web search configs deactivated, userId={}", user.getId());
         invalidatePythonCacheAsync(String.valueOf(user.getId()));
     }
 
-    @Transactional
+    @Transactional(timeout = 30)
     public void delete(User user, UserSearchConfigDeleteRequest request) {
         UserSearchConfig config = repository.findByIdAndUserId(request.id(), user.getId())
                 .orElseThrow(() -> new BadRequestException("Web search config not found"));

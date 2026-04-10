@@ -17,7 +17,7 @@ public class QuotaService {
      * Return the current anonymous quota for the given device.
      * Creates a zero-count record if one does not yet exist.
      */
-    @Transactional
+    @Transactional(timeout = 30)
     public QuotaResponse getOrCreate(QuotaGetRequest request) {
         AnonymousQuota quota = quotaRepository.findById(request.deviceId())
                 .orElseGet(() -> {
@@ -36,7 +36,7 @@ public class QuotaService {
      * <p>Uses a single-statement {@code INSERT … ON CONFLICT DO UPDATE} to avoid
      * the read-modify-write race present in the previous ORM-level approach.</p>
      */
-    @Transactional
+    @Transactional(timeout = 30)
     public QuotaResponse increment(QuotaIncrementRequest request) {
         quotaRepository.atomicIncrement(request.deviceId());
         // Re-fetch the authoritative count after the atomic increment
@@ -60,7 +60,7 @@ public class QuotaService {
      * </ol>
      * </p>
      */
-    @Transactional
+    @Transactional(timeout = 30)
     public QuotaResponse transfer(QuotaTransferRequest request) {
         AnonymousQuota quota = quotaRepository.findById(request.deviceId()).orElse(null);
         int count = quota != null ? quota.getMessageCount() : 0;

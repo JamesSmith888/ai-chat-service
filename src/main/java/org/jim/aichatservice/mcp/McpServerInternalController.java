@@ -20,15 +20,14 @@ public class McpServerInternalController {
 
     @PostMapping("/servers/list")
     public ResponseEntity<ApiResponse<McpServerInternalListResponse>> listEnabledServers(
-            @RequestHeader("Authorization") String authorizationHeader,
-            @RequestHeader("X-User-Id") Long userId) {
-        validateInternalToken(authorizationHeader);
+            @RequestHeader("Authorization") String authorizationHeader) {
+        Long userId = validateAndExtractUserId(authorizationHeader);
         McpServerInternalListResponse response = mcpService.listEnabledByUserId(userId);
         log.info("Internal MCP server list fetched, userId={} count={}", userId, response.servers().size());
         return ResponseEntity.ok(ApiResponse.ok(response));
     }
 
-    private void validateInternalToken(String authorizationHeader) {
+    private Long validateAndExtractUserId(String authorizationHeader) {
         if (authorizationHeader == null || authorizationHeader.isBlank()) {
             throw new UnauthorizedException("Missing Authorization header");
         }
@@ -38,5 +37,10 @@ public class McpServerInternalController {
         if (!tokenService.isInternalTokenValid(token)) {
             throw new UnauthorizedException("Invalid internal service token");
         }
+        Long userId = tokenService.extractInternalUserId(token);
+        if (userId == null) {
+            throw new UnauthorizedException("Internal token missing required uid claim");
+        }
+        return userId;
     }
 }

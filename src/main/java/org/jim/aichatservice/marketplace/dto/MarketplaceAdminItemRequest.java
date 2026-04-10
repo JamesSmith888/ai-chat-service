@@ -24,6 +24,7 @@ public record MarketplaceAdminItemRequest(
         @NotBlank @Size(max = 300)
         String shortDescription,
 
+        @Size(max = 5_000, message = "description exceeds 5 000-character limit")
         String description,
 
         UUID categoryId,
@@ -41,7 +42,8 @@ public record MarketplaceAdminItemRequest(
         /** MCP only. */
         Boolean requiresAuth,
 
-        /** Skill only. */
+        /** Skill only. Bounded to 100 000 chars (~25 000 tokens). */
+        @Size(max = 100_000, message = "skillBody exceeds 100 000-character limit")
         String skillBody,
 
         /** Comma-separated tags, max 500 chars total. */

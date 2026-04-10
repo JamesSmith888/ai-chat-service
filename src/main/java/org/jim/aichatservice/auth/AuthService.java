@@ -24,7 +24,7 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final TokenService tokenService;
 
-    @Transactional
+    @Transactional(timeout = 30)
     public AuthResponse register(RegisterRequest request) {
         if (userRepository.existsByUsername(request.username())) {
             throw new BadRequestException("Username already taken");
@@ -44,7 +44,7 @@ public class AuthService {
         return buildAuthResponse(user);
     }
 
-    @Transactional
+    @Transactional(timeout = 30)
     public AuthResponse login(LoginRequest request) {
         User user = userRepository.findByUsername(request.username())
                 .orElseThrow(() -> new UnauthorizedException("Invalid credentials"));
@@ -63,7 +63,7 @@ public class AuthService {
         return buildAuthResponse(user);
     }
 
-    @Transactional
+    @Transactional(timeout = 30)
     public AuthResponse refresh(RefreshRequest request) {
         RefreshToken stored = refreshTokenRepository.findByToken(request.refreshToken())
                 .orElseThrow(() -> new UnauthorizedException("Invalid refresh token"));
@@ -113,7 +113,7 @@ public class AuthService {
         return new ValidateResponse(userId, username, role);
     }
 
-    @Transactional
+    @Transactional(timeout = 30)
     public void changePassword(User user, ChangePasswordRequest request) {
         if (!passwordEncoder.matches(request.currentPassword(), user.getPassword())) {
             log.warn("Change password failed, invalid current password, userId={}", user.getId());
@@ -128,7 +128,7 @@ public class AuthService {
         log.info("Password changed, userId={}", user.getId());
     }
 
-    @Transactional
+    @Transactional(timeout = 30)
     public void deleteAccount(User user, String password) {
         if (!passwordEncoder.matches(password, user.getPassword())) {
             log.warn("Delete account failed, invalid password, userId={}", user.getId());

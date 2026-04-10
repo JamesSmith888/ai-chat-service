@@ -27,7 +27,7 @@ public class RefreshTokenCleanupScheduler {
 
     private final RefreshTokenRepository refreshTokenRepository;
 
-    @Transactional
+    @Transactional(timeout = 30)
     @Scheduled(cron = "0 0 3 * * *")   // 03:00 UTC daily
     public void cleanup() {
         try {

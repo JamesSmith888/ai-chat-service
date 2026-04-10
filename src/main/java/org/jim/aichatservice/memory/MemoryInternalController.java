@@ -31,10 +31,9 @@ public class MemoryInternalController {
     @PostMapping("/put")
     public ResponseEntity<ApiResponse<MemoryResponse>> put(
             @RequestHeader("Authorization") String authHeader,
-            @RequestHeader("X-User-Id") Long userId,
             @RequestBody @Valid MemoryPutRequest request) {
 
-        validateInternalToken(authHeader);
+        Long userId = validateAndExtractUserId(authHeader);
         MemoryResponse response = memoryService.put(userId, request);
         return ResponseEntity.ok(ApiResponse.ok(response));
     }
@@ -44,10 +43,9 @@ public class MemoryInternalController {
     @PostMapping("/get")
     public ResponseEntity<ApiResponse<MemoryResponse>> get(
             @RequestHeader("Authorization") String authHeader,
-            @RequestHeader("X-User-Id") Long userId,
             @RequestBody @Valid MemoryGetRequest request) {
 
-        validateInternalToken(authHeader);
+        Long userId = validateAndExtractUserId(authHeader);
         return memoryService.get(userId, request)
                 .map(r -> ResponseEntity.ok(ApiResponse.ok(r)))
                 .orElseGet(() -> ResponseEntity.ok(ApiResponse.ok(null)));
@@ -58,10 +56,9 @@ public class MemoryInternalController {
     @PostMapping("/search")
     public ResponseEntity<ApiResponse<MemoryListResponse>> search(
             @RequestHeader("Authorization") String authHeader,
-            @RequestHeader("X-User-Id") Long userId,
             @RequestBody @Valid MemorySearchRequest request) {
 
-        validateInternalToken(authHeader);
+        Long userId = validateAndExtractUserId(authHeader);
         MemoryListResponse response = memoryService.search(userId, request);
         return ResponseEntity.ok(ApiResponse.ok(response));
     }
@@ -71,10 +68,9 @@ public class MemoryInternalController {
     @PostMapping("/list")
     public ResponseEntity<ApiResponse<MemoryListResponse>> list(
             @RequestHeader("Authorization") String authHeader,
-            @RequestHeader("X-User-Id") Long userId,
             @RequestBody @Valid MemoryListByTypeRequest request) {
 
-        validateInternalToken(authHeader);
+        Long userId = validateAndExtractUserId(authHeader);
         MemoryListResponse response = request.memoryType() != null
                 ? memoryService.listByType(userId, request.memoryType())
                 : memoryService.listAll(userId);
@@ -86,10 +82,9 @@ public class MemoryInternalController {
     @PostMapping("/delete")
     public ResponseEntity<ApiResponse<MemoryOperationResponse>> delete(
             @RequestHeader("Authorization") String authHeader,
-            @RequestHeader("X-User-Id") Long userId,
             @RequestBody @Valid MemoryDeleteRequest request) {
 
-        validateInternalToken(authHeader);
+        Long userId = validateAndExtractUserId(authHeader);
         memoryService.delete(userId, request);
         return ResponseEntity.ok(ApiResponse.ok(new MemoryOperationResponse(true, "Memory deleted")));
     }
@@ -99,10 +94,9 @@ public class MemoryInternalController {
     @PostMapping("/batch-retrieve")
     public ResponseEntity<ApiResponse<MemoryBatchRetrieveResponse>> batchRetrieve(
             @RequestHeader("Authorization") String authHeader,
-            @RequestHeader("X-User-Id") Long userId,
             @RequestBody @Valid MemoryBatchRetrieveRequest request) {
 
-        validateInternalToken(authHeader);
+        Long userId = validateAndExtractUserId(authHeader);
         MemoryBatchRetrieveResponse response = memoryService.batchRetrieve(userId, request);
         return ResponseEntity.ok(ApiResponse.ok(response));
     }
@@ -119,5 +113,27 @@ public class MemoryInternalController {
         if (!tokenService.isInternalTokenValid(token)) {
             throw new UnauthorizedException("Invalid internal service token");
         }
+    }
+
+    /**
+     * Validate the internal JWT and extract the embedded {@code uid} claim.
+     * Throws {@link UnauthorizedException} if the token is invalid or the
+     * uid claim is absent — the caller must not proceed without a verified user id.
+     */
+    private Long validateAndExtractUserId(String authHeader) {
+        if (authHeader == null || authHeader.isBlank()) {
+            throw new UnauthorizedException("Missing Authorization header");
+        }
+        String token = authHeader.startsWith("Bearer ")
+                ? authHeader.substring(7)
+                : authHeader;
+        if (!tokenService.isInternalTokenValid(token)) {
+            throw new UnauthorizedException("Invalid internal service token");
+        }
+        Long userId = tokenService.extractInternalUserId(token);
+        if (userId == null) {
+            throw new UnauthorizedException("Internal token missing required uid claim");
+        }
+        return userId;
     }
 }

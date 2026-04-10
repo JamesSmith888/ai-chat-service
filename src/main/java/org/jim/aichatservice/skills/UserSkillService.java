@@ -27,7 +27,7 @@ public class UserSkillService {
 
     // ── Public API ────────────────────────────────────────────────────────────
 
-    @Transactional
+    @Transactional(timeout = 30)
     public UserSkillResponse create(User user, UserSkillCreateRequest request) {
         if (repository.existsByUserIdAndName(user.getId(), request.name())) {
             throw new BadRequestException("Skill name already exists: " + request.name());
@@ -60,7 +60,7 @@ public class UserSkillService {
         return new UserSkillListResponse(skills);
     }
 
-    @Transactional
+    @Transactional(timeout = 30)
     public UserSkillResponse update(User user, UserSkillUpdateRequest request) {
         UserSkill skill = repository.findByIdAndUserId(request.id(), user.getId())
                 .orElseThrow(() -> new BadRequestException("Skill not found"));
@@ -86,7 +86,7 @@ public class UserSkillService {
         return toResponse(skill, fileResponses);
     }
 
-    @Transactional
+    @Transactional(timeout = 30)
     public void delete(User user, UserSkillDeleteRequest request) {
         UserSkill skill = repository.findByIdAndUserId(request.id(), user.getId())
                 .orElseThrow(() -> new BadRequestException("Skill not found"));
@@ -98,9 +98,15 @@ public class UserSkillService {
         // record so the item's status correctly reverts to "not installed" in the
         // marketplace UI.  We access the repositories directly (rather than via
         // MarketplaceService) to avoid a circular Spring bean dependency.
+        //
+        // Atomic pattern: deleteAndCountByUserIdAndItemId() deletes the row and
+        // returns the number of rows affected (0 or 1) in a single statement.
+        // Only decrement when the delete succeeds, preventing double-decrement under
+        // concurrent requests (TOCTOU-safe replacement for existsBy + deleteBy).
         marketplaceItemRepository.findByItemTypeAndName("SKILL", skillName).ifPresent(item -> {
-            if (marketplaceInstallRepository.existsByUserIdAndItemId(user.getId(), item.getId())) {
-                marketplaceInstallRepository.deleteByUserIdAndItemId(user.getId(), item.getId());
+            int deleted = marketplaceInstallRepository
+                    .deleteAndCountByUserIdAndItemId(user.getId(), item.getId());
+            if (deleted > 0) {
                 marketplaceItemRepository.decrementInstallCount(item.getId());
                 log.info("Marketplace install cleaned up after skill delete, userId={} itemId={} name={}",
                         user.getId(), item.getId(), skillName);
@@ -108,7 +114,7 @@ public class UserSkillService {
         });
     }
 
-    @Transactional
+    @Transactional(timeout = 30)
     public void deleteByNameIfExists(User user, String name) {
         repository.findByUserIdAndName(user.getId(), name).ifPresent(skill -> {
             repository.delete(skill);  // files cascade via DB FK ON DELETE CASCADE
@@ -116,7 +122,7 @@ public class UserSkillService {
         });
     }
 
-    @Transactional
+    @Transactional(timeout = 30)
     public UserSkillResponse toggle(User user, UserSkillToggleRequest request) {
         UserSkill skill = repository.findByIdAndUserId(request.id(), user.getId())
                 .orElseThrow(() -> new BadRequestException("Skill not found"));

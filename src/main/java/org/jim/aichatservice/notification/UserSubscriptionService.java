@@ -22,7 +22,7 @@ public class UserSubscriptionService {
     private final UserSubscriptionRepository repository;
     private final ObjectMapper objectMapper;
 
-    @Transactional
+    @Transactional(timeout = 30)
     public SubscriptionResponse create(User user, CreateSubscriptionRequest req) {
         if (repository.existsByUserIdAndName(user.getId(), req.name())) {
             throw new BadRequestException("已存在同名订阅: " + req.name());
@@ -45,7 +45,7 @@ public class UserSubscriptionService {
     }
 
     /** Internal variant used by Python agent tool — accepts userId directly. */
-    @Transactional
+    @Transactional(timeout = 30)
     public SubscriptionResponse createInternal(Long userId, InternalCreateSubscriptionRequest req) {
         if (repository.existsByUserIdAndName(userId, req.name())) {
             throw new BadRequestException("已存在同名订阅: " + req.name());
@@ -69,7 +69,7 @@ public class UserSubscriptionService {
         return toResponse(sub);
     }
 
-    @Transactional
+    @Transactional(timeout = 30)
     public SubscriptionResponse update(User user, UpdateSubscriptionRequest req) {
         UserSubscription sub = repository.findByIdAndUserId(req.id(), user.getId())
                 .orElseThrow(() -> new BadRequestException("订阅不存在"));
@@ -92,7 +92,7 @@ public class UserSubscriptionService {
     }
 
     /** Internal variant used by Python agent tool — accepts userId directly. */
-    @Transactional
+    @Transactional(timeout = 30)
     public SubscriptionResponse updateInternal(Long userId, UpdateSubscriptionRequest req) {
         UserSubscription sub = repository.findByIdAndUserId(req.id(), userId)
                 .orElseThrow(() -> new BadRequestException("订阅不存在"));
@@ -113,14 +113,14 @@ public class UserSubscriptionService {
         return toResponse(sub);
     }
 
-    @Transactional
+    @Transactional(timeout = 30)
     public void delete(User user, Long id) {
         int deleted = repository.deleteByIdAndUserId(id, user.getId());
         if (deleted == 0) throw new BadRequestException("订阅不存在");
         log.info("subscription deleted, userId={} id={}", user.getId(), id);
     }
 
-    @Transactional
+    @Transactional(timeout = 30)
     public SubscriptionResponse toggle(User user, Long id, boolean enabled) {
         UserSubscription sub = repository.findByIdAndUserId(id, user.getId())
                 .orElseThrow(() -> new BadRequestException("订阅不存在"));

@@ -21,7 +21,7 @@ public class MarketplaceAdminService {
 
     // ── Items ─────────────────────────────────────────────────────────────
 
-    @Transactional
+    @Transactional(timeout = 30)
     public MarketplaceItemSummary createItem(MarketplaceAdminItemRequest req) {
         if (itemRepository.existsByItemTypeAndName(req.itemType(), req.name())) {
             throw new BadRequestException(
@@ -53,7 +53,7 @@ public class MarketplaceAdminService {
         return toSummary(item);
     }
 
-    @Transactional
+    @Transactional(timeout = 30)
     public MarketplaceItemSummary updateItem(MarketplaceAdminItemRequest req) {
         MarketplaceItem item = itemRepository.findById(req.id())
                 .orElseThrow(() -> new BadRequestException("Marketplace item not found"));
@@ -79,7 +79,7 @@ public class MarketplaceAdminService {
         return toSummary(item);
     }
 
-    @Transactional
+    @Transactional(timeout = 30)
     public void deleteItem(MarketplaceItemDeleteRequest req) {
         MarketplaceItem item = itemRepository.findById(req.id())
                 .orElseThrow(() -> new BadRequestException("Marketplace item not found"));
@@ -89,7 +89,7 @@ public class MarketplaceAdminService {
 
     // ── Categories ────────────────────────────────────────────────────────
 
-    @Transactional
+    @Transactional(timeout = 30)
     public MarketplaceCategoryResponse createCategory(MarketplaceAdminCategoryRequest req) {
         MarketplaceCategory category = MarketplaceCategory.builder()
                 .itemType(req.itemType())
@@ -104,7 +104,7 @@ public class MarketplaceAdminService {
         return toCategoryResponse(category);
     }
 
-    @Transactional
+    @Transactional(timeout = 30)
     public MarketplaceCategoryResponse updateCategory(MarketplaceAdminCategoryRequest req) {
         MarketplaceCategory category = categoryRepository.findById(req.id())
                 .orElseThrow(() -> new BadRequestException("Category not found"));
@@ -116,7 +116,7 @@ public class MarketplaceAdminService {
         return toCategoryResponse(category);
     }
 
-    @Transactional
+    @Transactional(timeout = 30)
     public void deleteCategory(MarketplaceCategoryDeleteRequest req) {
         MarketplaceCategory category = categoryRepository.findById(req.id())
                 .orElseThrow(() -> new BadRequestException("Category not found"));
@@ -126,7 +126,7 @@ public class MarketplaceAdminService {
 
     // ── Registries ────────────────────────────────────────────────────────
 
-    @Transactional
+    @Transactional(timeout = 30)
     public MarketplaceRegistryResponse createRegistry(MarketplaceAdminRegistryRequest req) {
         MarketplaceRegistry registry = MarketplaceRegistry.builder()
                 .name(req.name())
@@ -141,7 +141,7 @@ public class MarketplaceAdminService {
         return toRegistryResponse(registry);
     }
 
-    @Transactional
+    @Transactional(timeout = 30)
     public MarketplaceRegistryResponse updateRegistry(MarketplaceAdminRegistryRequest req) {
         MarketplaceRegistry registry = registryRepository.findById(req.id())
                 .orElseThrow(() -> new BadRequestException("Registry not found"));
@@ -155,7 +155,7 @@ public class MarketplaceAdminService {
         return toRegistryResponse(registry);
     }
 
-    @Transactional
+    @Transactional(timeout = 30)
     public void deleteRegistry(MarketplaceRegistryDeleteRequest req) {
         MarketplaceRegistry registry = registryRepository.findById(req.id())
                 .orElseThrow(() -> new BadRequestException("Registry not found"));
