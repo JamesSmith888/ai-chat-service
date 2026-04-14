@@ -13,7 +13,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -52,12 +54,15 @@ public class UserSkillService {
 
     @Transactional(readOnly = true)
     public UserSkillListResponse listByUser(User user) {
-        List<UserSkillResponse> skills = repository
-                .findAllByUserIdOrderByCreatedAtAsc(user.getId())
-                .stream()
-                .map(skill -> toResponse(skill, toFileResponses(fileRepository.findAllBySkillIdOrderByFilenameAsc(skill.getId()))))
+        List<UserSkill> skills = repository.findAllByUserIdOrderByCreatedAtAsc(user.getId());
+        if (skills.isEmpty()) return new UserSkillListResponse(List.of());
+        // Batch-load all files in a single query to avoid N+1 database round-trips.
+        Map<UUID, List<SkillFileResponse>> filesBySkillId = batchLoadFileResponses(
+                skills.stream().map(UserSkill::getId).toList());
+        List<UserSkillResponse> result = skills.stream()
+                .map(skill -> toResponse(skill, filesBySkillId.getOrDefault(skill.getId(), List.of())))
                 .toList();
-        return new UserSkillListResponse(skills);
+        return new UserSkillListResponse(result);
     }
 
     @Transactional(timeout = 30)
@@ -147,11 +152,19 @@ public class UserSkillService {
 
     @Transactional(readOnly = true)
     public UserSkillInternalListResponse listEnabledByUserId(Long userId) {
-        List<UserSkillInternalListResponse.UserSkillInternalItem> skills = repository
-                .findAllByUserIdAndEnabledTrueOrderByCreatedAtAsc(userId)
+        List<UserSkill> skills = repository.findAllByUserIdAndEnabledTrueOrderByCreatedAtAsc(userId);
+        if (skills.isEmpty()) return new UserSkillInternalListResponse(List.of());
+        // Batch-load all files in a single query to avoid N+1 database round-trips.
+        // This endpoint is called by the Python agent on every chat request, so
+        // reducing DB round-trips is critical for p99 latency.
+        Map<UUID, List<UserSkillFile>> filesBySkillId = fileRepository
+                .findAllBySkillIdIn(skills.stream().map(UserSkill::getId).toList())
                 .stream()
+                .collect(Collectors.groupingBy(f -> f.getSkill().getId()));
+        List<UserSkillInternalListResponse.UserSkillInternalItem> result = skills.stream()
                 .map(s -> {
-                    List<String> filenames = fileRepository.findAllBySkillIdOrderByFilenameAsc(s.getId())
+                    List<String> filenames = filesBySkillId
+                            .getOrDefault(s.getId(), List.of())
                             .stream()
                             .map(UserSkillFile::getFilename)
                             .toList();
@@ -159,7 +172,7 @@ public class UserSkillService {
                             s.getName(), s.getDescription(), s.getBody(), filenames);
                 })
                 .toList();
-        return new UserSkillInternalListResponse(skills);
+        return new UserSkillInternalListResponse(result);
     }
 
     @Transactional(readOnly = true)
@@ -199,6 +212,20 @@ public class UserSkillService {
         return files.stream()
                 .map(f -> new SkillFileResponse(f.getId(), f.getFilename(), f.getCreatedAt(), f.getUpdatedAt()))
                 .toList();
+    }
+
+    /**
+     * Batch-load files for multiple skills in a single query and convert them to
+     * {@link SkillFileResponse} lists keyed by skill ID.
+     */
+    private Map<UUID, List<SkillFileResponse>> batchLoadFileResponses(List<UUID> skillIds) {
+        return fileRepository.findAllBySkillIdIn(skillIds)
+                .stream()
+                .collect(Collectors.groupingBy(
+                        f -> f.getSkill().getId(),
+                        Collectors.mapping(
+                                f -> new SkillFileResponse(f.getId(), f.getFilename(), f.getCreatedAt(), f.getUpdatedAt()),
+                                Collectors.toList())));
     }
 
     private UserSkillResponse toResponse(UserSkill skill, List<SkillFileResponse> files) {

@@ -151,15 +151,18 @@ public class UserSearchConfigService {
     /**
      * Asynchronously invalidates the Python agent's web search config cache.
      * Failures are logged but do not affect the main operation.
+     *
+     * <p>Uses a user-scoped internal JWT (with {@code uid} claim) so the Python endpoint
+     * can identify which user's cache to clear without relying on a forgeable
+     * {@code X-User-Id} header (OWASP A01).
      */
     @Async
     public void invalidatePythonCacheAsync(String userId) {
-        String token = tokenService.generateInternalServiceToken();
+        String token = tokenService.generateInternalTokenForUser(userId);
         try {
             agentRestClient.post()
                     .uri("/api/v1/websearch/cache/invalidate")
                     .header("Authorization", "Bearer " + token)
-                    .header("X-User-Id", userId)
                     .contentType(MediaType.APPLICATION_JSON)
                     .retrieve()
                     .toBodilessEntity();

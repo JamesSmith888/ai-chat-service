@@ -66,17 +66,18 @@
 
 ## 关键约束（必须遵守）
 
-1. **所有 Schema 变更**必须通过 Flyway 脚本管理，JPA 只做 `validate`
+1. **所有 Schema 变更**必须通过 Flyway 脚本管理，JPA 只做 `validate`（当前仍为 `update`，逐步迁移中）。Flyway 已启用（`flyway.enabled=true`），`baseline-on-migrate=true` + `baseline-version=21`：存量非空 DB 在首次启动时自动基线化并仅执行 V22+；新空 DB 顺序执行 V1→最新版
 2. **默认 POST**；PUT/DELETE/PATCH/`@RequestParam` 均不使用
 3. **所有请求参数封装为 Request 对象**，所有响应封装为 `ApiResponse<T>`
 4. **Controller 方法体禁止业务逻辑**，全部下沉到 Service
 5. **鉴权在过滤器层统一完成**，Service 层不做鉴权判断
-6. **内部端点鉴权**：所有 `*InternalController` 使用 `validateAndExtractUserId(String authHeader)` 从内部 JWT 的 `uid` Claim 中提取 `Long` 型 userId，并返回 401 若 Claim 缺失或签名无效（`extractInternalUserId` 在 `TokenService.java`）。禁止读取 `@RequestHeader("X-User-Id")` 作为身份标识——该 Header 可被服务内部任意伪造（OWASP A01）。实现模式：① 调用 `validateAndExtractUserId(authHeader)` 获得 userId；② 若返回 `null` 则直接 `return ApiResponse.unauthorized()`；③ 以该 userId 进行业务逻辑。所有 `*InternalController.validateInternalToken(String authHeader)` 的旧接口已废弃，禁止新增调用。注意 `authHeader == null || authHeader.isBlank()` 仍须在 `startsWith("Bearer ")` 前判断以防 NPE
+6. **内部端点鉴权**：所有 `*InternalController` 使用 `validateAndExtractUserId(String authHeader)` 从内部 JWT 的 `uid` Claim 中提取 `Long` 型 userId，并返回 401 若 Claim 缺失或签名无效（`extractInternalUserId` 在 `TokenService.java`）。禁止读取 `@RequestHeader("X-User-Id")` 作为身份标识——该 Header 可被服务内部任意伪造（OWASP A01）。实现模式：① 调用 `validateAndExtractUserId(authHeader)` 获得 userId；② 若返回 `null` 则直接 `return ApiResponse.unauthorized()`；③ 以该 userId 进行业务逻辑。所有 `*InternalController.validateInternalToken(String authHeader)` 的旧接口已废弃，禁止新增调用。注意 `authHeader == null || authHeader.isBlank()` 仍须在 `startsWith("Bearer ")` 前判断以防 NPE。**Java → Python 内部调用**：Java 服务主动调用 Python（如缓存失效）时，必须使用 `tokenService.generateInternalTokenForUser(userId)` 生成带 `uid` Claim 的用户级 JWT，而非 `generateInternalServiceToken()`（不含 `uid`）+ 独立 `X-User-Id` Header。Python 端点通过 `get_internal_token_uid` FastAPI 依赖从 JWT 提取用户 ID
 7. **路径遍历防护**：所有接受文件名参数的内部端点（如 `UserSkillInternalController`）必须调用 `validateFilename()` 拒绝包含 `..`、`/`、`\`、`\0` 字符的输入，防止目录穿越攻击
-8. **SQL 关键词搜索安全**：所有向 `ILIKE` 传递用户输入的查询必须先通过 `escapeLikeKeyword()` 转义 `\`、`%`、`_`，并在 JPQL/原生查询中加 `ESCAPE '\\'`，防止通配符注入导致全表扫描
+8. **SQL 关键词搜索安全**：所有向 `ILIKE`/`LIKE` 传递用户输入的查询必须先通过 `escapeLikeKeyword()` 转义 `\`、`%`、`_`，并在 JPQL/原生查询中加 `ESCAPE '\\'`，防止通配符注入导致全表扫描。`MarketplaceService` 中的 `escapeLikePattern()` 静态方法（等价于 `MemoryService.escapeLikeKeyword()`）已被 `listItems()` 在传参前调用，`MarketplaceItemRepository.findByFilters` 的所有 LIKE 子句均已加 `ESCAPE '\\'`。**新增任何接受自由文本关键词的搜索端点时必须遵循同一模式**
 9. **并发写操作使用原子查询**：计数器递增（如匿名配额 `message_count`）和评分写操作必须使用 `@Modifying` 原生 `UPDATE ... SET count = count + 1` 或 `INSERT ... ON CONFLICT DO UPDATE`，禁止 read-modify-write 模式（存在竞态条件）
 10. **内存容量清理使用 O(1) 查询**：`enforceCapacity()` 等容量管理方法应使用 `findOldestBy...OrderByCreatedAtAsc LIMIT 1` 删除最旧记录，禁止加载全量列表再取末位（O(N) 内存开销）
 11. **Skills ↔ Marketplace 双向清理**：`UserSkillService.delete()` 在删除 `user_skills` 记录后，必须通过 `MarketplaceItemRepository.findByItemTypeAndName("SKILL", name)` 查找对应 marketplace item，若该用户存在 `marketplace_installs` 记录则一并删除并 `decrementInstallCount()`。此路径直接注入 `MarketplaceItemRepository` + `MarketplaceInstallRepository`（不通过 `MarketplaceService`），避免循环 Bean 依赖。反向路径（`MarketplaceService.uninstall()` 删除 marketplace install 后调用 `skillService.deleteByNameIfExists()`）保持不变
+12. **Skills N+1 查询禁止**：`UserSkillService.listByUser()` 和 `listEnabledByUserId()` 使用 `batchLoadFileResponses()` / `findAllBySkillIdIn()` 批量加载所有 skill 文件，禁止在 `stream().map()` 内部逐个调用 `fileRepository.findAllBySkillIdOrderByFilenameAsc()`。Python Agent 在每次聊天请求时调用 `listEnabledByUserId`，N+1 查询会线性累积 DB 延迟。新增类似"加载 parent → 为每个 parent 查询 children"的场景时必须使用 IN 批量查询 + 内存分组
 
 ---
 

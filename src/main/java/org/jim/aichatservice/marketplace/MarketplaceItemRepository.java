@@ -24,10 +24,10 @@ public interface MarketplaceItemRepository extends JpaRepository<MarketplaceItem
             AND (:itemType IS NULL OR m.itemType = :itemType)
             AND (:categoryId IS NULL OR m.category.id = :categoryId)
             AND (:keyword IS NULL
-                 OR LOWER(m.displayName) LIKE LOWER(CONCAT('%', CAST(:keyword AS string), '%'))
-                 OR LOWER(m.shortDescription) LIKE LOWER(CONCAT('%', CAST(:keyword AS string), '%'))
-                 OR LOWER(m.author) LIKE LOWER(CONCAT('%', CAST(:keyword AS string), '%'))
-                 OR LOWER(m.tags) LIKE LOWER(CONCAT('%', CAST(:keyword AS string), '%')))
+                 OR LOWER(m.displayName) LIKE LOWER(CONCAT('%', CAST(:keyword AS string), '%')) ESCAPE '!'
+                 OR LOWER(m.shortDescription) LIKE LOWER(CONCAT('%', CAST(:keyword AS string), '%')) ESCAPE '!'
+                 OR LOWER(m.author) LIKE LOWER(CONCAT('%', CAST(:keyword AS string), '%')) ESCAPE '!'
+                 OR LOWER(m.tags) LIKE LOWER(CONCAT('%', CAST(:keyword AS string), '%')) ESCAPE '!')
             """,
            countQuery = """
             SELECT COUNT(m) FROM MarketplaceItem m
@@ -35,10 +35,10 @@ public interface MarketplaceItemRepository extends JpaRepository<MarketplaceItem
             AND (:itemType IS NULL OR m.itemType = :itemType)
             AND (:categoryId IS NULL OR m.category.id = :categoryId)
             AND (:keyword IS NULL
-                 OR LOWER(m.displayName) LIKE LOWER(CONCAT('%', CAST(:keyword AS string), '%'))
-                 OR LOWER(m.shortDescription) LIKE LOWER(CONCAT('%', CAST(:keyword AS string), '%'))
-                 OR LOWER(m.author) LIKE LOWER(CONCAT('%', CAST(:keyword AS string), '%'))
-                 OR LOWER(m.tags) LIKE LOWER(CONCAT('%', CAST(:keyword AS string), '%')))
+                 OR LOWER(m.displayName) LIKE LOWER(CONCAT('%', CAST(:keyword AS string), '%')) ESCAPE '!'
+                 OR LOWER(m.shortDescription) LIKE LOWER(CONCAT('%', CAST(:keyword AS string), '%')) ESCAPE '!'
+                 OR LOWER(m.author) LIKE LOWER(CONCAT('%', CAST(:keyword AS string), '%')) ESCAPE '!'
+                 OR LOWER(m.tags) LIKE LOWER(CONCAT('%', CAST(:keyword AS string), '%')) ESCAPE '!')
             """)
     Page<MarketplaceItem> findByFilters(
             @Param("itemType") String itemType,

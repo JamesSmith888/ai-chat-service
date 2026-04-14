@@ -168,7 +168,7 @@ public class McpServerConfigService {
                 .findAllByUserIdAndEnabledTrueOrderByCreatedAtAsc(userId)
                 .stream()
                 .map(c -> new McpServerInternalListResponse.McpServerInternalItem(
-                        c.getId().toString().replace("-", ""),
+                        c.getId().toString(),
                         c.getName(),
                         c.getUrl(),
                         c.isRequiresAuth(),

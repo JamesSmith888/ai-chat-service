@@ -84,7 +84,12 @@ public class UserApiConfigService {
         }
         // baseUrl: null means "don't change"; send empty string to explicitly clear it.
         if (request.baseUrl() != null) {
-            config.setBaseUrl(request.baseUrl().isBlank() ? null : request.baseUrl());
+            String newBaseUrl = request.baseUrl().isBlank() ? null : request.baseUrl();
+            // Changing base URL fixes a misconfigured endpoint — clear the stale flag.
+            if (!java.util.Objects.equals(config.getBaseUrl(), newBaseUrl)) {
+                config.setNeedsUpdate(false);
+            }
+            config.setBaseUrl(newBaseUrl);
         }
         // label: null means "don't change"; send empty string to explicitly clear it.
         if (request.label() != null) {
@@ -222,15 +227,18 @@ public class UserApiConfigService {
     /**
      * Asynchronously invalidates the Python agent's API config cache for the user.
      * Failures are logged but do not affect the save operation.
+     *
+     * <p>Uses a user-scoped internal JWT (with {@code uid} claim) so the Python endpoint
+     * can identify which user's cache to clear without relying on a forgeable
+     * {@code X-User-Id} header (OWASP A01).
      */
     @Async
     public void invalidatePythonCacheAsync(String userId) {
-        String token = tokenService.generateInternalServiceToken();
+        String token = tokenService.generateInternalTokenForUser(userId);
         try {
             agentRestClient.post()
                     .uri("/api/v1/apiconfig/cache/invalidate")
                     .header("Authorization", "Bearer " + token)
-                    .header("X-User-Id", userId)
                     .contentType(MediaType.APPLICATION_JSON)
                     .retrieve()
                     .toBodilessEntity();

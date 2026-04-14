@@ -64,6 +64,30 @@ public class TokenService {
                 .compact();
     }
 
+    /**
+     * Generates an internal JWT that includes the user's ID in the {@code "uid"} claim.
+     *
+     * <p>Used by Java → Python internal calls that must act on behalf of a specific user
+     * (e.g. cache invalidation after a config update).  The Python endpoint validates the
+     * signature and extracts the {@code uid} claim rather than trusting a forgeable
+     * {@code X-User-Id} header (OWASP A01).
+     *
+     * @param userId the user whose identity should be embedded in the token
+     * @return a signed JWT valid for 5 minutes
+     */
+    public String generateInternalTokenForUser(String userId) {
+        Instant now = Instant.now();
+        Instant expiry = now.plusSeconds(300); // 5 minutes — enough for one async call
+        return Jwts.builder()
+                .subject("internal-service")
+                .claim("service", "ai-chat-agent")
+                .claim("uid", userId)
+                .issuedAt(Date.from(now))
+                .expiration(Date.from(expiry))
+                .signWith(internalKey)
+                .compact();
+    }
+
     public Instant refreshTokenExpiry() {
         return Instant.now().plusSeconds(refreshExpiryDays * 24 * 3600);
     }
@@ -101,22 +125,25 @@ public class TokenService {
      * (e.g. older tokens or service-level tokens without a user context).
      */
     public Long extractInternalUserId(String token) {
+        Claims claims;
         try {
-            Claims claims = Jwts.parser()
+            claims = Jwts.parser()
                     .verifyWith(internalKey)
                     .build()
                     .parseSignedClaims(token)
                     .getPayload();
-            Object value = claims.get("uid");
-            if (value instanceof Integer i) return i.longValue();
-            if (value instanceof Long l) return l;
-            if (value instanceof String s && !s.isBlank()) {
-                try { return Long.parseLong(s); } catch (NumberFormatException ignored) {}
-            }
-            return null;
         } catch (JwtException | IllegalArgumentException e) {
+            log.warn("Internal JWT signature validation failed (possible INTERNAL_JWT_SECRET mismatch), reason={}", e.getMessage());
             return null;
         }
+        Object value = claims.get("uid");
+        if (value instanceof Integer i) return i.longValue();
+        if (value instanceof Long l) return l;
+        if (value instanceof String s && !s.isBlank()) {
+            try { return Long.parseLong(s); } catch (NumberFormatException ignored) {}
+        }
+        log.warn("Internal JWT validated but uid claim is absent or unparseable, value={}", value);
+        return null;
     }
 
     public Long extractUserId(String token) {

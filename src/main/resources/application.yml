@@ -33,7 +33,13 @@ spring:
     open-in-view: false
 
   flyway:
-    enabled: false
+    enabled: true
+    # baseline-on-migrate: when the flyway_schema_history table is absent but the
+    # schema is already populated (existing installations managed by ddl-auto=update),
+    # Flyway baselines the schema at V21 and only executes migrations from V22 onward.
+    # For brand-new empty databases Flyway runs all migrations V1→latest in sequence.
+    baseline-on-migrate: true
+    baseline-version: 21
 
   task:
     execution:

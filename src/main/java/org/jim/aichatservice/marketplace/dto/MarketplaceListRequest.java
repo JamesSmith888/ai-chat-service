@@ -24,7 +24,7 @@ public record MarketplaceListRequest(
          */
         String sortBy,
 
-        @Min(0)
+        @Min(0) @Max(10000)
         int page,
 
         @Min(1) @Max(50)

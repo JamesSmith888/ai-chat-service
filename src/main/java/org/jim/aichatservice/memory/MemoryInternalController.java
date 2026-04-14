@@ -13,9 +13,12 @@ import org.springframework.web.bind.annotation.*;
 /**
  * Internal REST controller for the Python ai-chat-agent service.
  *
- * <p>All endpoints require a valid internal JWT in {@code Authorization: Bearer <token>}
- * and the target user ID in {@code X-User-Id}.  The {@link org.jim.aichatservice.auth.JwtFilter}
- * is bypassed for {@code /api/v1/memory/internal/**} paths; validation happens here.</p>
+ * <p>All endpoints require a valid internal JWT in {@code Authorization: Bearer <token>}.
+ * The user ID is extracted from the JWT {@code uid} claim — relying on a separately
+ * supplied {@code X-User-Id} header is prohibited (OWASP A01: forgeable header).
+ * The {@link org.jim.aichatservice.auth.JwtFilter} is bypassed for
+ * {@code /api/v1/memory/internal/**} paths; validation happens here via
+ * {@code validateAndExtractUserId}.</p>
  */
 @Slf4j
 @RestController

@@ -43,7 +43,10 @@ public class MarketplaceService {
 
         // Normalise empty strings to null so the JPQL :param IS NULL branch fires
         String itemType  = blankToNull(req.itemType());
-        String keyword   = blankToNull(req.keyword());
+        // Escape LIKE special characters before passing to the repository so that
+        // user-supplied wildcards (%, _, \) are matched literally.  The JPQL query
+        // uses ESCAPE '\\'  to honour these escapes.
+        String keyword   = escapeLikePattern(blankToNull(req.keyword()));
 
         Page<MarketplaceItem> page = itemRepository.findByFilters(
                 itemType, req.categoryId(), keyword, pageRequest);
@@ -259,5 +262,20 @@ public class MarketplaceService {
 
     private static String blankToNull(String s) {
         return (s == null || s.isBlank()) ? null : s;
+    }
+
+    /**
+     * Escape LIKE/ILIKE special characters so the keyword is matched literally.
+     * Uses {@code !} as the ESCAPE character (matching the JPQL {@code ESCAPE '!'} clause)
+     * to avoid backslash interpretation conflicts across Java text blocks, JPQL, and Hibernate HQL.
+     * Characters escaped: {@code !} (escape char itself, must be first), {@code %}, {@code _}.
+     * Returns {@code null} unchanged (preserves the "IS NULL" short-circuit in JPQL).
+     */
+    static String escapeLikePattern(String keyword) {
+        if (keyword == null) return null;
+        return keyword
+                .replace("!", "!!")
+                .replace("%", "!%")
+                .replace("_", "!_");
     }
 }

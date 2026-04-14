@@ -73,7 +73,7 @@ ai-chat-service/
 │   │   │   └── config/                 # 配置（SecurityConfig / JacksonConfig / JpaConfig / AgentClientConfig）
 │   │   └── resources/
 │   │       ├── application.yml
-│   │       └── db/migration/           # Flyway 迁移脚本（V1–V20）
+│   │       └── db/migration/           # Flyway 迁移脚本（V1–V22）
 │   └── test/
 └── .env.example
 ```
@@ -102,3 +102,5 @@ ai-chat-service/
 | V18 | `add_enable_thinking_to_user_api_configs`（`enable_thinking BOOLEAN NOT NULL DEFAULT FALSE`）|
 | V19 | `add_word_count_control_skill`（新增内置 skill：字数精准控制，`is_builtin=TRUE`）|
 | V20 | `add_full_draft_verify_skill`（新增内置 skill：全文写完再验收，`is_builtin=FALSE`）|
+| V21 | `add_marketplace_installs_item_index`（`marketplace_installs(item_id)` 索引，加速卸载/评分操作）|
+| V22 | `drop_redundant_provider_unique_constraint`（删除 Hibernate 创建的 `uk3hwa0b418dtsc698mi88vo5tr` 遗留约束，彻底支持同厂商多配置）|
