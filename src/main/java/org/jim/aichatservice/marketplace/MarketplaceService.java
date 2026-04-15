@@ -170,8 +170,15 @@ public class MarketplaceService {
             throw new BadRequestException("Item is not installed");
         }
 
-        installRepository.deleteByUserIdAndItemId(user.getId(), item.getId());
-        itemRepository.decrementInstallCount(item.getId());
+        // Use the atomic delete-and-count query to prevent a double-decrement race:
+        // two concurrent uninstall requests can both pass the existsBy check above,
+        // but only the one that actually deletes the row (returns 1) should decrement
+        // the counter.  The second request's delete is a no-op (returns 0) and skips
+        // the decrement, keeping the count accurate.
+        int deleted = installRepository.deleteAndCountByUserIdAndItemId(user.getId(), item.getId());
+        if (deleted > 0) {
+            itemRepository.decrementInstallCount(item.getId());
+        }
 
         // Remove the corresponding user_skills entry created during install.
         if ("SKILL".equals(item.getItemType())) {

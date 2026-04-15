@@ -79,6 +79,17 @@ public class UserSkill {
     @Column(name = "allowed_tools", columnDefinition = "TEXT")
     private String allowedTools;
 
+    /** Total number of times this skill has been activated by the agent. */
+    @Setter
+    @Column(name = "activation_count", nullable = false, columnDefinition = "integer default 0")
+    @Builder.Default
+    private int activationCount = 0;
+
+    /** Timestamp of the most recent activation (null = never activated). */
+    @Setter
+    @Column(name = "last_activated_at")
+    private Instant lastActivatedAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     @Builder.Default
     private Instant createdAt = Instant.now();

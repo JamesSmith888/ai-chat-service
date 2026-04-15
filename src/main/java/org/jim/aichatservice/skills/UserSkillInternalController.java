@@ -5,6 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.jim.aichatservice.auth.TokenService;
 import org.jim.aichatservice.common.ApiResponse;
 import org.jim.aichatservice.common.exception.UnauthorizedException;
+import org.jim.aichatservice.skills.dto.SkillActivateRequest;
 import org.jim.aichatservice.skills.dto.SkillFileContentResponse;
 import org.jim.aichatservice.skills.dto.SkillFileInternalRequest;
 import org.jim.aichatservice.skills.dto.UserSkillInternalListResponse;
@@ -57,6 +58,22 @@ public class UserSkillInternalController {
         }
         log.debug("Internal skill file fetched, filename={}", request.filename());
         return ResponseEntity.ok(ApiResponse.ok(response));
+    }
+
+    /**
+     * Record a skill activation event.
+     *
+     * <p>Called by the Python agent as a fire-and-forget POST immediately
+     * after {@code activate_skill} succeeds.  The call is authenticated via
+     * the internal JWT so it does not require a user session.</p>
+     */
+    @PostMapping("/activate")
+    public ResponseEntity<ApiResponse<Void>> recordActivation(
+            @RequestHeader("Authorization") String authorizationHeader,
+            @RequestBody SkillActivateRequest request) {
+        Long userId = validateAndExtractUserId(authorizationHeader);
+        skillService.recordActivation(userId, request.skillName());
+        return ResponseEntity.ok(ApiResponse.ok(null));
     }
 
     /**

@@ -54,8 +54,38 @@ public interface UserMemoryRepository extends JpaRepository<UserMemory, UUID> {
             @Param("limit")       int limit);
 
     /**
+     * Full-text keyword search using the {@code search_vector} tsvector column
+     * (added by migration V23) with {@code ts_rank()} relevance scoring.
+     *
+     * <p>Uses {@code plainto_tsquery('simple', :keyword)} which tokenises the
+     * phrase by whitespace and ANDs the resulting terms — compatible with both
+     * English and CJK text under the {@code simple} configuration.  Results are
+     * ranked by relevance (highest first) then recency as a tie-breaker.</p>
+     *
+     * <p>Returns an empty list when {@code search_vector} is {@code NULL} for all
+     * matching rows (e.g. before the V23 backfill completes).  In that case the
+     * caller should fall through to {@link #findByKeywordFallback}.</p>
+     */
+    @Query(value = """
+            SELECT *
+            FROM user_memories
+            WHERE user_id      = :userId
+              AND (:memoryType IS NULL OR memory_type = :memoryType)
+              AND search_vector IS NOT NULL
+              AND search_vector @@ plainto_tsquery('simple', :keyword)
+            ORDER BY ts_rank(search_vector, plainto_tsquery('simple', :keyword)) DESC,
+                     updated_at DESC
+            LIMIT :limit
+            """, nativeQuery = true)
+    List<UserMemory> findByFts(
+            @Param("userId")     Long userId,
+            @Param("memoryType") String memoryType,  // null = all types
+            @Param("keyword")    String keyword,
+            @Param("limit")      int limit);
+
+    /**
      * Keyword fallback: full-text search over the JSONB value, ranked by recency.
-     * Used when no embedding is available for the query.
+     * Used when FTS index is unavailable or when the tsquery produces no results.
      *
      * <p>The keyword is matched with a leading-and-trailing wildcard.  Special
      * PostgreSQL ILIKE pattern characters ({@code %}, {@code _}, {@code \}) inside

@@ -91,35 +91,15 @@ public class MemoryService {
 
     @Transactional(readOnly = true)
     public MemoryListResponse search(Long userId, MemorySearchRequest req) {
-        List<UserMemory> results = List.of();
-
-        // Tier 1: Vector similarity search (if embedding provided)
-        if (req.queryEmbedding() != null && !req.queryEmbedding().isEmpty()
-                && req.embeddingDims() != null) {
-            String pgArrayLiteral = toPgArrayLiteral(req.queryEmbedding());
-            results = repository.findBySemanticSimilarity(
-                    userId, req.memoryType(), pgArrayLiteral,
-                    req.embeddingDims(), req.limit());
-            log.debug("semantic search, userId={} type={} results={}",
-                    userId, req.memoryType(), results.size());
-        }
-
-        // Tier 2: Keyword ILIKE fallback (if semantic returned nothing)
-        if (results.isEmpty() && req.keyword() != null && !req.keyword().isBlank()) {
-            results = repository.findByKeywordFallback(
-                    userId, req.memoryType(), escapeLikeKeyword(req.keyword().strip()), req.limit());
-            log.debug("keyword search, userId={} type={} keyword='{}' results={}",
-                    userId, req.memoryType(), req.keyword(), results.size());
-        }
-
-        // Tier 3: Pure recency fallback
-        if (results.isEmpty()) {
-            results = repository.findRecentByType(userId, req.memoryType(), req.limit());
-            log.debug("recency search, userId={} type={} results={}",
-                    userId, req.memoryType(), results.size());
-        }
-
-        return new MemoryListResponse(results.stream().map(this::toResponse).toList());
+        // Delegate to the reusable 4-tier strategy used by batchRetrieve.
+        List<MemoryResponse> results = searchByStrategy(
+                userId,
+                req.memoryType(),
+                req.queryEmbedding(),
+                req.embeddingDims(),
+                req.keyword(),
+                req.limit());
+        return new MemoryListResponse(results);
     }
 
     // ── BATCH RETRIEVE (internal — Python agent) ─────────────────────────────
@@ -171,6 +151,15 @@ public class MemoryService {
             if (cause instanceof TimeoutException) {
                 log.error("batch retrieve timed out after 10 s, userId={}", userId);
             }
+            // Cancel all outstanding sub-futures so their virtual-thread tasks
+            // stop running and release their DB connections back to the pool.
+            // mayInterruptIfRunning=true sends an interrupt to virtual threads,
+            // which causes JDBC to abandon any in-progress statement.
+            profileF.cancel(true);
+            notesF.cancel(true);
+            episodicF.cancel(true);
+            proceduralF.cancel(true);
+            summaryF.cancel(true);
             throw ce;
         }
 
@@ -280,7 +269,21 @@ public class MemoryService {
     }
 
     /**
-     * Reusable 3-tier search strategy: semantic → keyword → recency.
+     * Reusable 4-tier search strategy: semantic → FTS → ILIKE → recency.
+     *
+     * <ul>
+     *   <li>Tier 1 – Vector cosine similarity (requires embedding columns to be
+     *       populated by the Python embeddings pipeline).</li>
+     *   <li>Tier 2 – PostgreSQL full-text search via the {@code search_vector}
+     *       tsvector column (V23 migration).  Uses {@code plainto_tsquery('simple')}
+     *       so it handles both English tokens and individual CJK characters.
+     *       Results are ranked by {@code ts_rank()}.</li>
+     *   <li>Tier 3 – ILIKE {@code '%keyword%'} fallback for rows where the V23
+     *       backfill has not yet run or where the tsquery matches nothing
+     *       (e.g. single stopword queries).</li>
+     *   <li>Tier 4 – Pure recency: most-recently-updated rows of the type.</li>
+     * </ul>
+     *
      * Used by both {@link #search} and {@link #batchRetrieve}.
      */
     private List<MemoryResponse> searchByStrategy(
@@ -295,17 +298,30 @@ public class MemoryService {
             String pgArrayLiteral = toPgArrayLiteral(queryEmbedding);
             results = repository.findBySemanticSimilarity(
                     userId, memoryType, pgArrayLiteral, embeddingDims, limit);
+            log.debug("vector search, userId={} type={} results={}",
+                    userId, memoryType, results.size());
         }
 
-        // Tier 2: Keyword ILIKE fallback
+        // Tier 2: Full-text search (GIN index, ts_rank ordering)
+        if (results.isEmpty() && keyword != null && !keyword.isBlank()) {
+            results = repository.findByFts(userId, memoryType, keyword.strip(), limit);
+            log.debug("fts search, userId={} type={} keyword='{}' results={}",
+                    userId, memoryType, keyword, results.size());
+        }
+
+        // Tier 3: ILIKE fallback (handles rows without search_vector, stopwords, etc.)
         if (results.isEmpty() && keyword != null && !keyword.isBlank()) {
             results = repository.findByKeywordFallback(
                     userId, memoryType, escapeLikeKeyword(keyword.strip()), limit);
+            log.debug("ilike fallback, userId={} type={} keyword='{}' results={}",
+                    userId, memoryType, keyword, results.size());
         }
 
-        // Tier 3: Recency fallback
+        // Tier 4: Recency fallback
         if (results.isEmpty()) {
             results = repository.findRecentByType(userId, memoryType, limit);
+            log.debug("recency fallback, userId={} type={} results={}",
+                    userId, memoryType, results.size());
         }
 
         return results.stream().map(this::toResponse).toList();

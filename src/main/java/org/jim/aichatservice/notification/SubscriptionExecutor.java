@@ -78,9 +78,12 @@ public class SubscriptionExecutor {
 
         try {
             // ── 2. Call Python agent to generate content ──────────────────
-            String internalToken = tokenService.generateInternalServiceToken();
+            // Use a user-level internal JWT so the Python endpoint can extract
+            // the caller's uid from the token via get_internal_token_uid().
+            // generateInternalServiceToken() lacks the uid claim and would cause
+            // a 401 on the Python side (AGENTS.md constraint #6).
+            String internalToken = tokenService.generateInternalTokenForUser(String.valueOf(userId));
             Map<String, Object> requestBody = Map.of(
-                    "user_id", String.valueOf(userId),
                     "subscription_id", sub.getId(),
                     "prompt", sub.getPrompt()
             );

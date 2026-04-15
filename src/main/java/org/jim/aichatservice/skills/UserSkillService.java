@@ -191,6 +191,27 @@ public class UserSkillService {
         return new SkillFileContentResponse(file.getFilename(), file.getContent());
     }
 
+    /**
+     * Record an activation event for a skill.
+     *
+     * <p>Uses an atomic single-statement UPDATE to avoid a read-modify-write race
+     * condition (constraint #9). The skill is looked up by name within the user's
+     * scope so that the Python agent only needs the skill name and user id — not
+     * an opaque skill UUID.</p>
+     *
+     * <p>Silently ignores the call when the skill is not found (e.g. deleted
+     * between activation and the fire-and-forget POST).</p>
+     */
+    @Transactional(timeout = 10)
+    public void recordActivation(Long userId, String skillName) {
+        repository.findByUserIdAndName(userId, skillName).ifPresent(skill -> {
+            int updated = repository.incrementActivationCount(skill.getId(), Instant.now());
+            if (updated > 0) {
+                log.debug("Skill activation recorded, userId={} name={}", userId, skillName);
+            }
+        });
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     private List<SkillFileResponse> createFiles(UserSkill skill, List<SkillFileEntry> entries) {
