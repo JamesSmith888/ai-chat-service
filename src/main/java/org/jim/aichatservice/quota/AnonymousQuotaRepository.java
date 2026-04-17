@@ -5,6 +5,8 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.Instant;
+
 public interface AnonymousQuotaRepository extends JpaRepository<AnonymousQuota, String> {
 
     /**
@@ -42,4 +44,16 @@ public interface AnonymousQuotaRepository extends JpaRepository<AnonymousQuota, 
             WHERE device_id = :deviceId AND message_count > 0
             """, nativeQuery = true)
     int atomicReset(@Param("deviceId") String deviceId);
+
+    /**
+     * Delete anonymous quota records older than the given cutoff.
+     * Used by the nightly TTL cleanup to prevent unbounded table growth.
+     * Returns the count of deleted rows.
+     */
+    @Modifying
+    @Query(value = """
+            DELETE FROM anonymous_quotas
+            WHERE created_at < :cutoff
+            """, nativeQuery = true)
+    int deleteOlderThan(@Param("cutoff") Instant cutoff);
 }

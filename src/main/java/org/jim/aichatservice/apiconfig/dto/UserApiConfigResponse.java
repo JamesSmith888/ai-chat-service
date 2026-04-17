@@ -19,6 +19,7 @@ public record UserApiConfigResponse(
         boolean needsUpdate,
         boolean supportsVision,
         boolean enableThinking,
+        String visionModel,
         Instant createdAt,
         Instant updatedAt
 ) {}

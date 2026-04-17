@@ -50,5 +50,12 @@ public record UserApiConfigCreateRequest(
          * Whether to enable extended thinking / chain-of-thought for the selected model.
          * Defaults to {@code false} when null — thinking is opt-in.
          */
-        Boolean enableThinking
+        Boolean enableThinking,
+
+        /**
+         * Optional dedicated model for vision/image analysis tasks.
+         * Uses the same provider and API key. Null means "use chat model or platform default".
+         */
+        @Size(max = 200, message = "Vision model name must be at most 200 characters")
+        String visionModel
 ) {}

@@ -28,7 +28,7 @@
 
 | 文档 | 内容 |
 |------|------|
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 技术栈、目录结构、Flyway 迁移版本表（V1–V18）|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 技术栈、目录结构、Flyway 迁移版本表（V1–V27）|
 | [docs/API_REFERENCE.md](docs/API_REFERENCE.md) | 所有 REST 端点（Auth/Quota/MCP/Skills/ApiConfig/Memory/WebSearch/Subscription/Marketplace）|
 | [docs/SECURITY.md](docs/SECURITY.md) | JwtFilter 行为、SecurityConfig 授权规则、AES-256-GCM 加密、内部 JWT |
 | [docs/CODING_STANDARDS.md](docs/CODING_STANDARDS.md) | 包结构、REST 规范、Controller 格式、DB 迁移、错误处理、日志、测试 |
@@ -66,7 +66,7 @@
 
 ## 关键约束（必须遵守）
 
-1. **所有 Schema 变更**必须通过 Flyway 脚本管理，JPA 只做 `validate`（当前仍为 `update`，逐步迁移中）。Flyway 已启用（`flyway.enabled=true`），`baseline-on-migrate=true` + `baseline-version=21`：存量非空 DB 在首次启动时自动基线化并仅执行 V22+；新空 DB 顺序执行 V1→最新版
+1. **所有 Schema 变更**必须通过 Flyway 脚本管理，JPA 只做 `validate`（已从 `update` 迁移完成，所有实体列均有对应 Flyway 脚本 V1–V27 覆盖）。Flyway 已启用（`flyway.enabled=true`），`baseline-on-migrate=true` + `baseline-version=21`：存量非空 DB 在首次启动时自动基线化并仅执行 V22+；新空 DB 顺序执行 V1→最新版
 2. **默认 POST**；PUT/DELETE/PATCH/`@RequestParam` 均不使用
 3. **所有请求参数封装为 Request 对象**，所有响应封装为 `ApiResponse<T>`
 4. **Controller 方法体禁止业务逻辑**，全部下沉到 Service
@@ -79,7 +79,17 @@
 11. **Skills ↔ Marketplace 双向清理**：`UserSkillService.delete()` 在删除 `user_skills` 记录后，必须通过 `MarketplaceItemRepository.findByItemTypeAndName("SKILL", name)` 查找对应 marketplace item，若该用户存在 `marketplace_installs` 记录则一并删除并 `decrementInstallCount()`。此路径直接注入 `MarketplaceItemRepository` + `MarketplaceInstallRepository`（不通过 `MarketplaceService`），避免循环 Bean 依赖。反向路径（`MarketplaceService.uninstall()`）**必须使用原子删除**：调用 `installRepository.deleteAndCountByUserIdAndItemId(userId, itemId)` 替代 `existsBy + deleteBy` 两步操作，仅当返回值 > 0 时才 `decrementInstallCount()`，防止并发 uninstall 请求双重递减导致计数变为负数（约束 #9）。
 12. **Skills N+1 查询禁止**：`UserSkillService.listByUser()` 和 `listEnabledByUserId()` 使用 `batchLoadFileResponses()` / `findAllBySkillIdIn()` 批量加载所有 skill 文件，禁止在 `stream().map()` 内部逐个调用 `fileRepository.findAllBySkillIdOrderByFilenameAsc()`。Python Agent 在每次聊天请求时调用 `listEnabledByUserId`，N+1 查询会线性累积 DB 延迟。新增类似"加载 parent → 为每个 parent 查询 children"的场景时必须使用 IN 批量查询 + 内存分组
 13. **Memory 全文检索（FTS）**：`V23__add_memory_fts.sql` 在 `user_memories` 表上添加 `search_vector tsvector` 列（`to_tsvector('simple', value::text)` 填充，GIN 索引）及 BEFORE INSERT/UPDATE 触发器 `trig_user_memories_fts` 保持自动更新。`UserMemoryRepository.findByFts()` 通过 `@@ plainto_tsquery('simple', :keyword)` 过滤并以 `ts_rank()` 降序排列，返回 `List<UserMemory>`。`MemoryService.searchByStrategy()` 已升级为**四层检索策略**：Tier1=向量余弦相似度 → Tier2=FTS（`findByFts`） → Tier3=ILIKE（`findByKeywordFallback`） → Tier4=最近记忆（`findRecent`）。`search()` 方法完全委托给 `searchByStrategy()`，不再含重复逻辑。FTS 使用 `simple` 配置（不依赖外部扩展），对 CJK 字符按单字分词，无需额外 PostgreSQL 插件。**禁止**在 `findByFts` 查询中对 `value::text` 做 `ILIKE` 后处理——FTS 已足够精确，混合 ILIKE 会绕过 GIN 索引退化为顺序扫描
+13. **Memory 全文检索（FTS）**：`V23__add_memory_fts.sql` 在 `user_memories` 表上添加 `search_vector tsvector` 列（`to_tsvector('simple', value::text)` 填充，GIN 索引）及 BEFORE INSERT/UPDATE 触发器 `trig_user_memories_fts` 保持自动更新。`UserMemoryRepository.findByFts()` 通过 `@@ plainto_tsquery('simple', :keyword)` 过滤并以 `ts_rank()` 降序排列，返回 `List<UserMemory>`。`MemoryService.searchByStrategy()` 已升级为**四层检索策略**：Tier1=向量余弦相似度 → Tier2=FTS（`findByFts`） → Tier3=ILIKE（`findByKeywordFallback`） → Tier4=最近记忆（`findRecent`）。`search()` 方法完全委托给 `searchByStrategy()`，不再含重复逻辑。FTS 使用 `simple` 配置（不依赖外部扩展），对 CJK 字符按单字分词，无需额外 PostgreSQL 插件。**禁止**在 `findByFts` 查询中对 `value::text` 做 `ILIKE` 后处理——FTS 已足够精确，混合 ILIKE 会绕过 GIN 索引退化为顺序扫描
+
 14. **Skill 激活指标**：`V24__add_skill_metrics.sql` 为 `user_skills` 表新增 `activation_count INTEGER NOT NULL DEFAULT 0` 和 `last_activated_at TIMESTAMPTZ`，并建部分索引 `idx_user_skills_last_activated`（`user_id, last_activated_at DESC`）。`UserSkillRepository.incrementActivationCount(UUID id, Instant now)` 使用 `@Modifying` JPQL 原子递增（不使用 read-modify-write，符合约束 #9）。`UserSkillService.recordActivation(Long userId, String skillName)` 查找后调用原子递增，skill 不存在时静默 no-op。**Python 侧**通过 `POST /api/v1/skills/internal/activate`（`SkillActivateRequest { skillName }` body，内部 JWT 鉴权）触发，endpoint 在 `UserSkillInternalController`；Python `user_client.record_activation(user_id, skill_name)` 作为 fire-and-forget 任务在 `activate_skill` 工具完成后调用，错误静默吞噬（非致命）。匿名用户跳过
+
+15. **性能索引（V25）**：`V25__add_performance_indexes.sql` 补充三个缺失索引。① `idx_user_memories_user_type`（`user_id, memory_type`）——覆盖 `MemoryService.searchByStrategy()` Tier3 ILIKE 回退查询，消除全表 `user_id` 扫描；② `idx_marketplace_items_featured_type_status`（`featured, item_type, status WHERE status='ACTIVE'`）——覆盖 Marketplace 首页精选查询；③ `idx_anonymous_quotas_created_at`（`created_at`）——支持 `AnonymousQuotaCleanupScheduler` 的 DELETE TTL 查询避免顺序扫描
+
+16. **MemoryService value 大小限制**（`MemoryService.put()`）：写入前校验 `req.value().toString().length() > MAX_VALUE_SERIALIZED_BYTES`（`MAX_VALUE_SERIALIZED_BYTES=10_000`），超限时抛出 `BadRequestException`。防止恶意或错误的客户端写入超大 blob 撑满 `user_memories` 表行 / embedding 列。Python 侧 `save_memory` 工具同样有 2000 字符的内容安全校验（约束 #23）；Java 侧 10_000 字符兜底为最后防线
+
+17. **SubscriptionExecutor 重试**（`SubscriptionExecutor.java`）：调用 Python Agent 生成推送内容时加入指数退避重试（最多 3 次，BASE_DELAY_MS=2000，2s→4s）。区分永久错误（4xx 非 429）和瞬态错误（5xx、429、网络异常）——永久错误立即终止，瞬态错误继续重试。实际 HTTP 调用封装在私有 `_executeOnce(sub, userId)` 方法中
+
+18. **AnonymousQuotaCleanupScheduler**（`quota/AnonymousQuotaCleanupScheduler.java`）：每日 02:30 UTC 执行，删除创建时间超过 TTL_DAYS（90 天）的匿名配额记录。`AnonymousQuotaRepository.deleteOlderThan(Instant cutoff)` 使用 `@Modifying @Query("DELETE FROM anonymous_quotas WHERE created_at < :cutoff")` 原子批量删除（符合约束 #9）。调度任务有 60s 事务超时保护，异常静默吞噬（不影响服务正常运行）。`@EnableScheduling` 已在主 Application 类启用
 
 ---
 

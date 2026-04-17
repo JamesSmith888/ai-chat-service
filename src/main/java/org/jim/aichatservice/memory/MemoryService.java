@@ -5,6 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.jim.aichatservice.common.exception.BadRequestException;
 import org.jim.aichatservice.memory.dto.*;
 import org.jim.aichatservice.user.User;
+import org.springframework.dao.InvalidDataAccessResourceUsageException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,10 +39,28 @@ public class MemoryService {
 
     // ── PUT (upsert) ─────────────────────────────────────────────────────────
 
+    /**
+     * Maximum serialised byte length for a single memory value.
+     * Matches the Python-side validation in save_memory tool (2000 chars).
+     * Prevents malicious or runaway content from bloating the DB, causing
+     * OOM in batch-retrieve, or slowing replication.
+     */
+    private static final int MAX_VALUE_SERIALIZED_BYTES = 10_000;
+
     @Transactional(timeout = 30)
     public MemoryResponse put(Long userId, MemoryPutRequest req) {
         if (req.value() == null || req.value().isEmpty()) {
             throw new BadRequestException("Memory value must not be empty");
+        }
+
+        // Guard against oversized values before any DB interaction.
+        // Serialize to a rough string approximation and check length — exact
+        // byte size varies by charset but this is a conservative upper bound.
+        String valueSerialized = req.value().toString();
+        if (valueSerialized.length() > MAX_VALUE_SERIALIZED_BYTES) {
+            throw new BadRequestException(
+                    "Memory value exceeds maximum allowed size of "
+                    + MAX_VALUE_SERIALIZED_BYTES + " characters");
         }
 
         // Check capacity for insert-mode types
@@ -302,11 +321,20 @@ public class MemoryService {
                     userId, memoryType, results.size());
         }
 
-        // Tier 2: Full-text search (GIN index, ts_rank ordering)
+        // Tier 2: Full-text search (GIN index, ts_rank ordering).
+        // Guard against a missing search_vector column: if V23 migration was
+        // recorded in Flyway's schema_history but the DDL never committed
+        // (e.g. pooler rollback or schema mismatch), catch the error and fall
+        // through to the ILIKE fallback so the service stays operational.
         if (results.isEmpty() && keyword != null && !keyword.isBlank()) {
-            results = repository.findByFts(userId, memoryType, keyword.strip(), limit);
-            log.debug("fts search, userId={} type={} keyword='{}' results={}",
-                    userId, memoryType, keyword, results.size());
+            try {
+                results = repository.findByFts(userId, memoryType, keyword.strip(), limit);
+                log.debug("fts search, userId={} type={} keyword='{}' results={}",
+                        userId, memoryType, keyword, results.size());
+            } catch (InvalidDataAccessResourceUsageException e) {
+                log.warn("fts search unavailable (search_vector column missing?), skipping to ILIKE — {}",
+                        e.getMostSpecificCause().getMessage());
+            }
         }
 
         // Tier 3: ILIKE fallback (handles rows without search_vector, stopwords, etc.)

@@ -104,3 +104,8 @@ ai-chat-service/
 | V20 | `add_full_draft_verify_skill`（新增内置 skill：全文写完再验收，`is_builtin=FALSE`）|
 | V21 | `add_marketplace_installs_item_index`（`marketplace_installs(item_id)` 索引，加速卸载/评分操作）|
 | V22 | `drop_redundant_provider_unique_constraint`（删除 Hibernate 创建的 `uk3hwa0b418dtsc698mi88vo5tr` 遗留约束，彻底支持同厂商多配置）|
+| V23 | `add_memory_fts`（`user_memories` 全文检索：`search_vector tsvector` + GIN 索引 + 触发器）|
+| V24 | `add_skill_metrics`（`user_skills` 激活指标：`activation_count` + `last_activated_at`）|
+| V25 | `add_performance_indexes`（3 个性能索引：memories user_type、marketplace featured、anonymous_quotas created_at）|
+| V26 | `repair_memory_fts`（修复 FTS 触发器/索引）|
+| V27 | `add_vision_model`（`user_api_configs` 新增 `vision_model VARCHAR(100)` 列，用户可配置专用视觉模型）|

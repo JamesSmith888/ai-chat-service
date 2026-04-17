@@ -9,12 +9,17 @@ spring:
     driver-class-name: org.postgresql.Driver
     hikari:
       # Connection acquisition: fail fast rather than queuing indefinitely.
-      connection-timeout: 30000         # 30 s – max time to wait for a connection from the pool
-      validation-timeout: 5000          # 5 s  – max time to validate a borrowed connection
-      # Pool sizing: Transaction-mode pooler multiplexes connections,
-      # so HikariCP pool size is bounded by app concurrency, not PG sessions.
-      maximum-pool-size: 7
-      minimum-idle: 1
+      connection-timeout: 10000         # 10 s – reduced from 30 s; fail fast under pool pressure
+      validation-timeout: 3000          # 3 s  – max time to validate a borrowed connection
+      # Pool sizing: Supabase free tier allows 15 PG sessions total.
+      # Supavisor transaction-mode pooler multiplexes at the SQL statement level,
+      # so HikariCP connections do NOT map 1-to-1 with PG sessions — many HikariCP
+      # connections can share a small number of actual PG connections.
+      # Keeping max-pool-size at 10 leaves headroom for Supabase Studio and direct
+      # connections while allowing higher Java concurrency for batch-retrieve (5 queries)
+      # and simultaneous user requests.
+      maximum-pool-size: 10
+      minimum-idle: 2
       # Connection lifetime: recycle well before server-side idle timeout.
       idle-timeout: 300000              # 5 min – retire idle connections faster
       max-lifetime: 1800000             # 30 min – hard ceiling for any individual connection
@@ -29,7 +34,7 @@ spring:
 
   jpa:
     hibernate:
-      ddl-auto: update
+      ddl-auto: validate
     open-in-view: false
 
   flyway:
@@ -44,8 +49,8 @@ spring:
   task:
     execution:
       pool:
-        core-size: 2
-        max-size: 3                   # batchRetrieve(5) + parallel @Async ops + headroom for bursts
+        core-size: 5
+        max-size: 10                  # handles concurrent @Async ops: cache invalidation, subscriptions, background tasks
         queue-capacity: 100
       thread-name-prefix: async-
 

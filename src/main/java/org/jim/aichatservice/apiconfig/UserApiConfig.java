@@ -100,6 +100,16 @@ public class UserApiConfig {
     @Builder.Default
     private boolean enableThinking = false;
 
+    /**
+     * Optional dedicated model for vision/image-analysis tasks.
+     * Uses the same provider and API key as this config entry.
+     * When null, the system falls back to the chat model (if it supports vision)
+     * or the platform-level VISION_PROVIDER environment variables.
+     */
+    @Setter
+    @Column(name = "vision_model", length = 100)
+    private String visionModel;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     @Builder.Default
     private Instant createdAt = Instant.now();

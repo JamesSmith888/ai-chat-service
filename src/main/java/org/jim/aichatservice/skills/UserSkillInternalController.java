@@ -1,5 +1,6 @@
 package org.jim.aichatservice.skills;
 
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jim.aichatservice.auth.TokenService;
@@ -39,7 +40,7 @@ public class UserSkillInternalController {
     @PostMapping("/file")
     public ResponseEntity<ApiResponse<SkillFileContentResponse>> getFileContent(
             @RequestHeader("Authorization") String authorizationHeader,
-            @RequestBody SkillFileInternalRequest request) {
+            @RequestBody @Valid SkillFileInternalRequest request) {
         Long tokenUserId = validateAndExtractUserId(authorizationHeader);
         validateFilename(request.filename());
         // When looking up by userId + skillName, verify the request userId matches
@@ -70,7 +71,7 @@ public class UserSkillInternalController {
     @PostMapping("/activate")
     public ResponseEntity<ApiResponse<Void>> recordActivation(
             @RequestHeader("Authorization") String authorizationHeader,
-            @RequestBody SkillActivateRequest request) {
+            @RequestBody @Valid SkillActivateRequest request) {
         Long userId = validateAndExtractUserId(authorizationHeader);
         skillService.recordActivation(userId, request.skillName());
         return ResponseEntity.ok(ApiResponse.ok(null));

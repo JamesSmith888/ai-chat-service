@@ -55,6 +55,7 @@ public class UserApiConfigService {
                 .label(request.label())
                 .supportsVision(request.supportsVision() != null ? request.supportsVision() : true)
                 .enableThinking(request.enableThinking() != null ? request.enableThinking() : false)
+                .visionModel(request.visionModel())
                 .active(false) // must be explicitly activated — no auto-activate
                 .build();
         config = repository.save(config);
@@ -100,6 +101,10 @@ public class UserApiConfigService {
         }
         if (request.enableThinking() != null) {
             config.setEnableThinking(request.enableThinking());
+        }
+        // visionModel: null = don't change; empty string = explicitly clear.
+        if (request.visionModel() != null) {
+            config.setVisionModel(request.visionModel().isBlank() ? null : request.visionModel());
         }
         config.setUpdatedAt(Instant.now());
         config = repository.save(config);
@@ -183,7 +188,8 @@ public class UserApiConfigService {
                         c.getModel(),
                         c.getBaseUrl(),
                         c.isSupportsVision(),
-                        c.isEnableThinking()
+                        c.isEnableThinking(),
+                        c.getVisionModel()
                 ))
                 .orElse(null);
     }
@@ -207,7 +213,8 @@ public class UserApiConfigService {
                         c.getModel(),
                         c.getBaseUrl(),
                         c.isSupportsVision(),
-                        c.isEnableThinking()
+                        c.isEnableThinking(),
+                        c.getVisionModel()
                 ))
                 .orElse(null);
     }
@@ -260,6 +267,7 @@ public class UserApiConfigService {
                 config.isNeedsUpdate(),
                 config.isSupportsVision(),
                 config.isEnableThinking(),
+                config.getVisionModel(),
                 config.getCreatedAt(),
                 config.getUpdatedAt()
         );

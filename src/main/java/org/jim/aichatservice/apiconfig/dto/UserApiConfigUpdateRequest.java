@@ -48,5 +48,12 @@ public record UserApiConfigUpdateRequest(
         /**
          * Extended thinking toggle.  Null = keep existing value.
          */
-        Boolean enableThinking
+        Boolean enableThinking,
+
+        /**
+         * Dedicated vision model.  Null = keep existing value.
+         * Empty string explicitly clears the vision model.
+         */
+        @Size(max = 200, message = "Vision model name must be at most 200 characters")
+        String visionModel
 ) {}

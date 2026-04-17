@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
@@ -76,58 +77,99 @@ public class SubscriptionExecutor {
         Long userId = sub.getUser().getId();
         log.info("executing subscription id={} userId={} name={}", sub.getId(), userId, sub.getName());
 
-        try {
-            // ── 2. Call Python agent to generate content ──────────────────
-            // Use a user-level internal JWT so the Python endpoint can extract
-            // the caller's uid from the token via get_internal_token_uid().
-            // generateInternalServiceToken() lacks the uid claim and would cause
-            // a 401 on the Python side (AGENTS.md constraint #6).
-            String internalToken = tokenService.generateInternalTokenForUser(String.valueOf(userId));
-            Map<String, Object> requestBody = Map.of(
-                    "subscription_id", sub.getId(),
-                    "prompt", sub.getPrompt()
-            );
+        // Retry transient failures up to MAX_ATTEMPTS with exponential backoff.
+        // Permanent errors (4xx other than 429) are not retried to avoid wasting
+        // the thread pool on hopeless requests.
+        final int MAX_ATTEMPTS = 3;
+        final long BASE_DELAY_MS = 2_000;
+        int attempt = 0;
+        Exception lastException = null;
 
-            String responseJson = subscriptionAgentRestClient
-                    .post()
-                    .uri("/api/v1/subscriptions/execute")
-                    .header("Authorization", "Bearer " + internalToken)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(requestBody)
-                    .retrieve()
-                    .body(String.class);
-
-            if (responseJson == null) {
-                log.warn("empty response from agent for subscription id={}", sub.getId());
-                return;
+        while (attempt < MAX_ATTEMPTS) {
+            try {
+                _executeOnce(sub, userId);
+                return; // success — exit retry loop
+            } catch (ResourceAccessException e) {
+                // Network-level transient error (connection refused, read timeout, etc.)
+                lastException = e;
+                log.warn("transient error on attempt {}/{} for subscription id={}: {}",
+                        attempt + 1, MAX_ATTEMPTS, sub.getId(), e.getMessage());
+            } catch (RestClientException e) {
+                // HTTP 5xx or 429 — retryable; 4xx non-429 — permanent failure
+                int status = e instanceof org.springframework.web.client.HttpStatusCodeException hsc
+                        ? hsc.getStatusCode().value() : 0;
+                if (status >= 400 && status < 500 && status != 429) {
+                    log.error("permanent HTTP {} error for subscription id={}", status, sub.getId(), e);
+                    return; // not retryable
+                }
+                lastException = e;
+                log.warn("retryable HTTP error on attempt {}/{} for subscription id={}: {}",
+                        attempt + 1, MAX_ATTEMPTS, sub.getId(), e.getMessage());
+            } catch (Exception e) {
+                log.error("unexpected error executing subscription id={}", sub.getId(), e);
+                return; // unexpected — don't retry
             }
-
-            // ── 3. Parse and persist ──────────────────────────────────────
-            @SuppressWarnings("unchecked")
-            Map<String, Object> result = objectMapper.readValue(responseJson, Map.class);
-
-            if (result.containsKey("error")) {
-                log.warn("agent returned error for subscription id={}: {}", sub.getId(), result.get("error"));
-                return;
+            attempt++;
+            if (attempt < MAX_ATTEMPTS) {
+                long delay = BASE_DELAY_MS * (1L << (attempt - 1)); // 2s, 4s
+                log.info("retrying subscription id={} in {}ms (attempt {}/{})",
+                        sub.getId(), delay, attempt + 1, MAX_ATTEMPTS);
+                try {
+                    Thread.sleep(delay);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
             }
-
-            String title = (String) result.getOrDefault("title", sub.getName());
-            String content = (String) result.getOrDefault("content", "");
-            String citationsJson = objectMapper.writeValueAsString(
-                    result.getOrDefault("citations", List.of()));
-
-            User user = userRepository.findById(userId).orElse(null);
-            if (user == null) {
-                log.warn("user not found for subscription id={} userId={}", sub.getId(), userId);
-                return;
-            }
-            contentService.save(user, sub, title, content, citationsJson);
-            log.info("subscription content saved, userId={} subscriptionId={}", userId, sub.getId());
-
-        } catch (RestClientException e) {
-            log.error("HTTP error calling Python agent for subscription id={}", sub.getId(), e);
-        } catch (Exception e) {
-            log.error("unexpected error executing subscription id={}", sub.getId(), e);
         }
+        log.error("subscription id={} failed after {} attempts, last error: {}",
+                sub.getId(), MAX_ATTEMPTS, lastException != null ? lastException.getMessage() : "unknown");
+    }
+
+    private void _executeOnce(UserSubscription sub, Long userId) throws Exception {
+        // Use a user-level internal JWT so the Python endpoint can extract
+        // the caller's uid from the token via get_internal_token_uid().
+        // generateInternalServiceToken() lacks the uid claim and would cause
+        // a 401 on the Python side (AGENTS.md constraint #6).
+        String internalToken = tokenService.generateInternalTokenForUser(String.valueOf(userId));
+        Map<String, Object> requestBody = Map.of(
+                "subscription_id", sub.getId(),
+                "prompt", sub.getPrompt()
+        );
+
+        String responseJson = subscriptionAgentRestClient
+                .post()
+                .uri("/api/v1/subscriptions/execute")
+                .header("Authorization", "Bearer " + internalToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(requestBody)
+                .retrieve()
+                .body(String.class);
+
+        if (responseJson == null) {
+            log.warn("empty response from agent for subscription id={}", sub.getId());
+            return;
+        }
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> result = objectMapper.readValue(responseJson, Map.class);
+
+        if (result.containsKey("error")) {
+            log.warn("agent returned error for subscription id={}: {}", sub.getId(), result.get("error"));
+            return;
+        }
+
+        String title = (String) result.getOrDefault("title", sub.getName());
+        String content = (String) result.getOrDefault("content", "");
+        String citationsJson = objectMapper.writeValueAsString(
+                result.getOrDefault("citations", List.of()));
+
+        User user = userRepository.findById(userId).orElse(null);
+        if (user == null) {
+            log.warn("user not found for subscription id={} userId={}", sub.getId(), userId);
+            return;
+        }
+        contentService.save(user, sub, title, content, citationsJson);
+        log.info("subscription content saved, userId={} subscriptionId={}", userId, sub.getId());
     }
 }

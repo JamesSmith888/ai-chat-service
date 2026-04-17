@@ -37,14 +37,14 @@ public class MarketplaceController {
     /** Featured items (admin-curated), limited to the top 10. */
     @PostMapping("/featured")
     public ResponseEntity<ApiResponse<MarketplaceFeaturedResponse>> featured(
-            @RequestBody MarketplaceFeaturedRequest request) {
+            @RequestBody @Valid MarketplaceFeaturedRequest request) {
         return ResponseEntity.ok(ApiResponse.ok(marketplaceService.getFeatured(request)));
     }
 
     /** Category list, optionally filtered by itemType. */
     @PostMapping("/categories")
     public ResponseEntity<ApiResponse<MarketplaceCategoriesResponse>> categories(
-            @RequestBody MarketplaceCategoriesRequest request) {
+            @RequestBody @Valid MarketplaceCategoriesRequest request) {
         return ResponseEntity.ok(ApiResponse.ok(marketplaceService.getCategories(request)));
     }
 

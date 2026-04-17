@@ -74,8 +74,11 @@ public class SecurityConfig {
                         "/api/v1/marketplace/my-installs").authenticated()
                 // Marketplace browse endpoints: open to anonymous users
                 .requestMatchers("/api/v1/marketplace/**").permitAll()
-                // Everything else is open for now (chat uses its own Python-side auth)
-                .anyRequest().permitAll()
+                // Defense-in-depth: require authentication for any path not explicitly
+                // permitted above.  The internal/* endpoints that rely on their own JWT
+                // validation are already marked permitAll; this catch-all prevents new
+                // endpoints from being accidentally exposed without a deliberate decision.
+                .anyRequest().authenticated()
             )
             .exceptionHandling(ex -> ex
                 .authenticationEntryPoint((request, response, authException) -> {
