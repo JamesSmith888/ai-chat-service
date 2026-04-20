@@ -20,6 +20,7 @@ public record UserApiConfigResponse(
         boolean supportsVision,
         boolean enableThinking,
         String visionModel,
+        Integer contextWindow,
         Instant createdAt,
         Instant updatedAt
 ) {}

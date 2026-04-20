@@ -28,7 +28,7 @@
 
 | 文档 | 内容 |
 |------|------|
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 技术栈、目录结构、Flyway 迁移版本表（V1–V27）|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 技术栈、目录结构、Flyway 迁移版本表（V1–V28）|
 | [docs/API_REFERENCE.md](docs/API_REFERENCE.md) | 所有 REST 端点（Auth/Quota/MCP/Skills/ApiConfig/Memory/WebSearch/Subscription/Marketplace）|
 | [docs/SECURITY.md](docs/SECURITY.md) | JwtFilter 行为、SecurityConfig 授权规则、AES-256-GCM 加密、内部 JWT |
 | [docs/CODING_STANDARDS.md](docs/CODING_STANDARDS.md) | 包结构、REST 规范、Controller 格式、DB 迁移、错误处理、日志、测试 |
@@ -66,7 +66,7 @@
 
 ## 关键约束（必须遵守）
 
-1. **所有 Schema 变更**必须通过 Flyway 脚本管理，JPA 只做 `validate`（已从 `update` 迁移完成，所有实体列均有对应 Flyway 脚本 V1–V27 覆盖）。Flyway 已启用（`flyway.enabled=true`），`baseline-on-migrate=true` + `baseline-version=21`：存量非空 DB 在首次启动时自动基线化并仅执行 V22+；新空 DB 顺序执行 V1→最新版
+1. **所有 Schema 变更**必须通过 Flyway 脚本管理，JPA 只做 `validate`（已从 `update` 迁移完成，所有实体列均有对应 Flyway 脚本 V1–V28 覆盖）。Flyway 已启用（`flyway.enabled=true`），`baseline-on-migrate=true` + `baseline-version=21`：存量非空 DB 在首次启动时自动基线化并仅执行 V22+；新空 DB 顺序执行 V1→最新版
 2. **默认 POST**；PUT/DELETE/PATCH/`@RequestParam` 均不使用
 3. **所有请求参数封装为 Request 对象**，所有响应封装为 `ApiResponse<T>`
 4. **Controller 方法体禁止业务逻辑**，全部下沉到 Service

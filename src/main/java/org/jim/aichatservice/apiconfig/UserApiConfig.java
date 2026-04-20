@@ -110,6 +110,15 @@ public class UserApiConfig {
     @Column(name = "vision_model", length = 100)
     private String visionModel;
 
+    /**
+     * Advertised context window size (tokens) from the provider's model-listing API.
+     * Set when the user selects a model; null for older configs or when unknown.
+     * Used by the Python agent to compute optimal history window size.
+     */
+    @Setter
+    @Column(name = "context_window")
+    private Integer contextWindow;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     @Builder.Default
     private Instant createdAt = Instant.now();

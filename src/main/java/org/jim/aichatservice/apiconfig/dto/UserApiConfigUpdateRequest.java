@@ -55,5 +55,10 @@ public record UserApiConfigUpdateRequest(
          * Empty string explicitly clears the vision model.
          */
         @Size(max = 200, message = "Vision model name must be at most 200 characters")
-        String visionModel
+        String visionModel,
+
+        /**
+         * Context window (tokens).  Null = keep existing value.
+         */
+        Integer contextWindow
 ) {}

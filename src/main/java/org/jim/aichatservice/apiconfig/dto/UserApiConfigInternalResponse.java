@@ -17,5 +17,6 @@ public record UserApiConfigInternalResponse(
         String baseUrl,
         boolean supportsVision,
         boolean enableThinking,
-        String visionModel
+        String visionModel,
+        Integer contextWindow
 ) {}

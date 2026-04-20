@@ -56,6 +56,7 @@ public class UserApiConfigService {
                 .supportsVision(request.supportsVision() != null ? request.supportsVision() : true)
                 .enableThinking(request.enableThinking() != null ? request.enableThinking() : false)
                 .visionModel(request.visionModel())
+                .contextWindow(request.contextWindow())
                 .active(false) // must be explicitly activated — no auto-activate
                 .build();
         config = repository.save(config);
@@ -105,6 +106,9 @@ public class UserApiConfigService {
         // visionModel: null = don't change; empty string = explicitly clear.
         if (request.visionModel() != null) {
             config.setVisionModel(request.visionModel().isBlank() ? null : request.visionModel());
+        }
+        if (request.contextWindow() != null) {
+            config.setContextWindow(request.contextWindow());
         }
         config.setUpdatedAt(Instant.now());
         config = repository.save(config);
@@ -189,7 +193,8 @@ public class UserApiConfigService {
                         c.getBaseUrl(),
                         c.isSupportsVision(),
                         c.isEnableThinking(),
-                        c.getVisionModel()
+                        c.getVisionModel(),
+                        c.getContextWindow()
                 ))
                 .orElse(null);
     }
@@ -214,7 +219,8 @@ public class UserApiConfigService {
                         c.getBaseUrl(),
                         c.isSupportsVision(),
                         c.isEnableThinking(),
-                        c.getVisionModel()
+                        c.getVisionModel(),
+                        c.getContextWindow()
                 ))
                 .orElse(null);
     }
@@ -268,6 +274,7 @@ public class UserApiConfigService {
                 config.isSupportsVision(),
                 config.isEnableThinking(),
                 config.getVisionModel(),
+                config.getContextWindow(),
                 config.getCreatedAt(),
                 config.getUpdatedAt()
         );

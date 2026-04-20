@@ -57,5 +57,11 @@ public record UserApiConfigCreateRequest(
          * Uses the same provider and API key. Null means "use chat model or platform default".
          */
         @Size(max = 200, message = "Vision model name must be at most 200 characters")
-        String visionModel
+        String visionModel,
+
+        /**
+         * Context window size (tokens) as reported by the provider's model listing API.
+         * Null when unknown.
+         */
+        Integer contextWindow
 ) {}
