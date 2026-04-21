@@ -185,17 +185,25 @@ public class UserApiConfigService {
     @Transactional(readOnly = true)
     public UserApiConfigInternalResponse getActiveForInternal(Long userId) {
         return repository.findByUserIdAndActiveTrue(userId)
-                .map(c -> new UserApiConfigInternalResponse(
-                        c.getId(),
-                        c.getProvider(),
-                        encryptor.decrypt(c.getEncryptedApiKey()),   // plaintext for Python
-                        c.getModel(),
-                        c.getBaseUrl(),
-                        c.isSupportsVision(),
-                        c.isEnableThinking(),
-                        c.getVisionModel(),
-                        c.getContextWindow()
-                ))
+                .map(c -> {
+                    try {
+                        return new UserApiConfigInternalResponse(
+                                c.getId(),
+                                c.getProvider(),
+                                encryptor.decrypt(c.getEncryptedApiKey()),
+                                c.getModel(),
+                                c.getBaseUrl(),
+                                c.isSupportsVision(),
+                                c.isEnableThinking(),
+                                c.getVisionModel(),
+                                c.getContextWindow()
+                        );
+                    } catch (ApiKeyEncryptor.ApiKeyDecryptionException e) {
+                        log.error("Failed to decrypt API key for user={}, configId={}",
+                                userId, c.getId(), e);
+                        return null;
+                    }
+                })
                 .orElse(null);
     }
 
@@ -211,17 +219,25 @@ public class UserApiConfigService {
     @Transactional(readOnly = true)
     public UserApiConfigInternalResponse getByIdForInternal(Long userId, UUID configId) {
         return repository.findByIdAndUserId(configId, userId)
-                .map(c -> new UserApiConfigInternalResponse(
-                        c.getId(),
-                        c.getProvider(),
-                        encryptor.decrypt(c.getEncryptedApiKey()),
-                        c.getModel(),
-                        c.getBaseUrl(),
-                        c.isSupportsVision(),
-                        c.isEnableThinking(),
-                        c.getVisionModel(),
-                        c.getContextWindow()
-                ))
+                .map(c -> {
+                    try {
+                        return new UserApiConfigInternalResponse(
+                                c.getId(),
+                                c.getProvider(),
+                                encryptor.decrypt(c.getEncryptedApiKey()),
+                                c.getModel(),
+                                c.getBaseUrl(),
+                                c.isSupportsVision(),
+                                c.isEnableThinking(),
+                                c.getVisionModel(),
+                                c.getContextWindow()
+                        );
+                    } catch (ApiKeyEncryptor.ApiKeyDecryptionException e) {
+                        log.error("Failed to decrypt API key for user={}, configId={}",
+                                userId, c.getId(), e);
+                        return null;
+                    }
+                })
                 .orElse(null);
     }
 

@@ -159,8 +159,9 @@ public class MemoryService {
             return null;
         });
 
-        // Await all with a hard timeout: if any DB query hangs we fail fast
-        // rather than pinning a request thread indefinitely.
+        // Await all with a hard timeout: if any DB query hangs we return
+        // partial results rather than failing the entire batch — memory context
+        // is "nice to have" and should never block the main conversation flow.
         try {
             CompletableFuture.allOf(profileF, notesF, episodicF, proceduralF, summaryF)
                     .orTimeout(10, TimeUnit.SECONDS)
@@ -168,25 +169,24 @@ public class MemoryService {
         } catch (java.util.concurrent.CompletionException ce) {
             Throwable cause = ce.getCause();
             if (cause instanceof TimeoutException) {
-                log.error("batch retrieve timed out after 10 s, userId={}", userId);
+                log.error("batch retrieve timed out after 10 s, userId={} — returning partial results", userId);
+            } else {
+                log.error("batch retrieve failed, userId={} — returning partial results", userId, ce);
             }
-            // Cancel all outstanding sub-futures so their virtual-thread tasks
-            // stop running and release their DB connections back to the pool.
-            // mayInterruptIfRunning=true sends an interrupt to virtual threads,
-            // which causes JDBC to abandon any in-progress statement.
+            // Cancel outstanding sub-futures so their threads release DB connections.
             profileF.cancel(true);
             notesF.cancel(true);
             episodicF.cancel(true);
             proceduralF.cancel(true);
             summaryF.cancel(true);
-            throw ce;
         }
 
-        List<MemoryResponse> profile    = profileF.join();
-        List<MemoryResponse> notes      = notesF.join();
-        List<MemoryResponse> episodic   = episodicF.join();
-        List<MemoryResponse> procedural = proceduralF.join();
-        MemoryResponse       summary    = summaryF.join();
+        // Harvest completed results; timed-out / failed futures yield empty defaults.
+        List<MemoryResponse> profile    = safeGet(profileF, List.of());
+        List<MemoryResponse> notes      = safeGet(notesF, List.of());
+        List<MemoryResponse> episodic   = safeGet(episodicF, List.of());
+        List<MemoryResponse> procedural = safeGet(proceduralF, List.of());
+        MemoryResponse       summary    = safeGet(summaryF, null);
 
         log.debug("batch retrieve, userId={} profile={} notes={} episodic={} procedural={} hasSummary={}",
                 userId, profile.size(), notes.size(), episodic.size(), procedural.size(), summary != null);
@@ -285,6 +285,17 @@ public class MemoryService {
             arr[i] = list.get(i);
         }
         return arr;
+    }
+
+    /**
+     * Safely extract the result of a {@link CompletableFuture}, returning a
+     * default value if the future was cancelled, timed out, or failed.
+     */
+    private static <T> T safeGet(CompletableFuture<T> future, T defaultValue) {
+        if (!future.isDone() || future.isCancelled() || future.isCompletedExceptionally()) {
+            return defaultValue;
+        }
+        return future.join();
     }
 
     /**

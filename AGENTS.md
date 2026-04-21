@@ -90,6 +90,10 @@
 17. **SubscriptionExecutor 重试**（`SubscriptionExecutor.java`）：调用 Python Agent 生成推送内容时加入指数退避重试（最多 3 次，BASE_DELAY_MS=2000，2s→4s）。区分永久错误（4xx 非 429）和瞬态错误（5xx、429、网络异常）——永久错误立即终止，瞬态错误继续重试。实际 HTTP 调用封装在私有 `_executeOnce(sub, userId)` 方法中
 
 18. **AnonymousQuotaCleanupScheduler**（`quota/AnonymousQuotaCleanupScheduler.java`）：每日 02:30 UTC 执行，删除创建时间超过 TTL_DAYS（90 天）的匿名配额记录。`AnonymousQuotaRepository.deleteOlderThan(Instant cutoff)` 使用 `@Modifying @Query("DELETE FROM anonymous_quotas WHERE created_at < :cutoff")` 原子批量删除（符合约束 #9）。调度任务有 60s 事务超时保护，异常静默吞噬（不影响服务正常运行）。`@EnableScheduling` 已在主 Application 类启用
+19. **JWT 密钥长度校验**（`TokenService.java`）：构造器在生成 `SecretKey` 前校验 `jwtSecret` 和 `internalSecret` 的 UTF-8 字节长度 ≥ 32（256 bits for HMAC-SHA256），不满足时抛出 `IllegalArgumentException` 使应用启动失败。避免运行时因弱密钥导致难以诊断的签名/验证错误
+20. **API Key 加密密钥校验**（`ApiKeyEncryptionConfig.java`）：`aesBytesEncryptor` Bean 在 Base64 解码 `API_KEY_ENCRYPTION_SECRET` 时捕获 `IllegalArgumentException`，提供明确的错误信息指出密钥不是有效 Base64 格式，区别于解码后长度不等于 32 字节的错误
+21. **MemoryService batchRetrieve 部分结果降级**（`MemoryService.java`）：当 5 路并发 DB 查询中任一路超时或异常时，不再抛出 `CompletionException` 导致整个 batch 失败——改为取消未完成的 Future、日志记录后返回已完成的部分结果（未完成路返回空列表/null）。`safeGet(future, default)` 辅助方法对 cancelled/failed/incomplete 的 Future 返回默认值
+22. **Marketplace installCount 原子递减**（`MarketplaceItemRepository.java`）：`decrementInstallCount()` 改为 `UPDATE ... SET count = count - 1 WHERE id = :id AND count > 0`（返回 `int`），防止计数下溢到负数。调用方（`MarketplaceService.uninstall()`、`UserSkillService.delete()`）检查返回值为 0 时记录 WARN 日志，帮助诊断计数器不一致问题
 
 ---
 

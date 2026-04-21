@@ -73,8 +73,8 @@ public interface MarketplaceItemRepository extends JpaRepository<MarketplaceItem
     void incrementInstallCount(@Param("id") UUID id);
 
     @Modifying
-    @Query("UPDATE MarketplaceItem m SET m.installCount = GREATEST(m.installCount - 1, 0) WHERE m.id = :id")
-    void decrementInstallCount(@Param("id") UUID id);
+    @Query("UPDATE MarketplaceItem m SET m.installCount = m.installCount - 1 WHERE m.id = :id AND m.installCount > 0")
+    int decrementInstallCount(@Param("id") UUID id);
 
     /**
      * Atomically adjust rating counters.

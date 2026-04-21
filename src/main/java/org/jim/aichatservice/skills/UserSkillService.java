@@ -112,7 +112,10 @@ public class UserSkillService {
             int deleted = marketplaceInstallRepository
                     .deleteAndCountByUserIdAndItemId(user.getId(), item.getId());
             if (deleted > 0) {
-                marketplaceItemRepository.decrementInstallCount(item.getId());
+                int updated = marketplaceItemRepository.decrementInstallCount(item.getId());
+                if (updated == 0) {
+                    log.warn("decrementInstallCount no-op — installCount was already 0, itemId={}", item.getId());
+                }
                 log.info("Marketplace install cleaned up after skill delete, userId={} itemId={} name={}",
                         user.getId(), item.getId(), skillName);
             }

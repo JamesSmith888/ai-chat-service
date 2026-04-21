@@ -177,7 +177,10 @@ public class MarketplaceService {
         // the decrement, keeping the count accurate.
         int deleted = installRepository.deleteAndCountByUserIdAndItemId(user.getId(), item.getId());
         if (deleted > 0) {
-            itemRepository.decrementInstallCount(item.getId());
+            int updated = itemRepository.decrementInstallCount(item.getId());
+            if (updated == 0) {
+                log.warn("decrementInstallCount no-op — installCount was already 0, itemId={}", item.getId());
+            }
         }
 
         // Remove the corresponding user_skills entry created during install.

@@ -27,11 +27,34 @@ public class ApiKeyEncryptor {
         return Base64.getEncoder().encodeToString(cipherBytes);
     }
 
-    /** Decrypts a Base64-encoded ciphertext back to the plaintext API key. */
+    /**
+     * Decrypts a Base64-encoded ciphertext back to the plaintext API key.
+     *
+     * @throws ApiKeyDecryptionException if the ciphertext is invalid Base64,
+     *         corrupted, or encrypted with a different secret.
+     */
     public String decrypt(String base64Cipher) {
-        byte[] cipherBytes = Base64.getDecoder().decode(base64Cipher);
-        byte[] plainBytes = encryptor.decrypt(cipherBytes);
-        return new String(plainBytes, StandardCharsets.UTF_8);
+        try {
+            byte[] cipherBytes = Base64.getDecoder().decode(base64Cipher);
+            byte[] plainBytes = encryptor.decrypt(cipherBytes);
+            return new String(plainBytes, StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException e) {
+            throw new ApiKeyDecryptionException(
+                    "Invalid API key ciphertext (invalid Base64 encoding)", e);
+        } catch (Exception e) {
+            throw new ApiKeyDecryptionException(
+                    "Failed to decrypt API key — possible secret mismatch or data corruption", e);
+        }
+    }
+
+    /**
+     * Unchecked exception indicating API key decryption failed.
+     * Callers should catch this and return an appropriate HTTP status.
+     */
+    public static class ApiKeyDecryptionException extends RuntimeException {
+        public ApiKeyDecryptionException(String message, Throwable cause) {
+            super(message, cause);
+        }
     }
 
     /** Returns a masked representation: first 4 chars + **** + last 4 chars. */

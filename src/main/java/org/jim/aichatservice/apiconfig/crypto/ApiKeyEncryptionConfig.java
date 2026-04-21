@@ -28,7 +28,14 @@ public class ApiKeyEncryptionConfig {
     @Bean
     public AesBytesEncryptor aesBytesEncryptor(
             @Value("${apikey.encryption.secret}") String base64Secret) {
-        byte[] keyBytes = Base64.getDecoder().decode(base64Secret);
+        byte[] keyBytes;
+        try {
+            keyBytes = Base64.getDecoder().decode(base64Secret);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException(
+                    "API_KEY_ENCRYPTION_SECRET is not valid Base64. "
+                            + "Please set a Base64-encoded 32-byte (256-bit) key.", e);
+        }
         if (keyBytes.length != 32) {
             throw new IllegalArgumentException(
                     "API_KEY_ENCRYPTION_SECRET must be a Base64-encoded 32-byte (256-bit) key, got "

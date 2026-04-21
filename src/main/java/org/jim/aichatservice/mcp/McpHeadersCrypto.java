@@ -60,8 +60,14 @@ public class McpHeadersCrypto {
         if (encrypted == null || encrypted.length == 0) {
             return Collections.emptyMap();
         }
+        byte[] plainBytes;
         try {
-            byte[] plainBytes = encryptor.decrypt(encrypted);
+            plainBytes = encryptor.decrypt(encrypted);
+        } catch (Exception e) {
+            throw new IllegalStateException(
+                    "Failed to decrypt MCP headers — possible secret mismatch or data corruption", e);
+        }
+        try {
             String json = new String(plainBytes, StandardCharsets.UTF_8);
             return objectMapper.readValue(json, MAP_TYPE);
         } catch (JsonProcessingException e) {

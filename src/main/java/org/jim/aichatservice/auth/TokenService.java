@@ -29,6 +29,16 @@ public class TokenService {
             @Value("${jwt.internal-secret}") String internalSecret,
             @Value("${jwt.access-expiry-minutes:15}") long accessExpiryMinutes,
             @Value("${jwt.refresh-expiry-days:7}") long refreshExpiryDays) {
+        // HMAC-SHA256 requires at least 256 bits (32 bytes).  Failing fast at
+        // startup prevents hard-to-diagnose auth errors at runtime.
+        if (jwtSecret.getBytes(StandardCharsets.UTF_8).length < 32) {
+            throw new IllegalArgumentException(
+                    "jwt.secret must be at least 32 bytes (256 bits) for HMAC-SHA256");
+        }
+        if (internalSecret.getBytes(StandardCharsets.UTF_8).length < 32) {
+            throw new IllegalArgumentException(
+                    "jwt.internal-secret must be at least 32 bytes (256 bits) for HMAC-SHA256");
+        }
         this.accessKey = Keys.hmacShaKeyFor(jwtSecret.getBytes(StandardCharsets.UTF_8));
         this.internalKey = Keys.hmacShaKeyFor(internalSecret.getBytes(StandardCharsets.UTF_8));
         this.accessExpiryMinutes = accessExpiryMinutes;
