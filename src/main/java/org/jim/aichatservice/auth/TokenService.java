@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
 import java.util.UUID;
@@ -18,6 +19,22 @@ import java.util.UUID;
 @Slf4j
 @Service
 public class TokenService {
+
+    /**
+     * Clock-skew tolerance applied to JWT expiration checks.
+     *
+     * <p>NTP-synchronised clocks typically drift by tens of milliseconds, but
+     * mobile devices on poor networks (or with manually adjusted clocks) can be
+     * seconds ahead or behind UTC.  Without leeway, a token whose expiration is
+     * 0.5 s in the past for the server would be rejected even though the client
+     * still considers it valid — surfacing as random forced logouts.
+     *
+     * <p>30 s aligns with industry practice (RFC 7519 §4.1.4 recommends a
+     * "small leeway"; OpenID Connect Core §3.1.3.7 uses 5 min as an upper
+     * bound).  It is short enough that an attacker cannot meaningfully reuse a
+     * leaked-and-revoked token, but long enough to absorb realistic skew.
+     */
+    private static final Duration CLOCK_SKEW_LEEWAY = Duration.ofSeconds(30);
 
     private final SecretKey accessKey;
     private final SecretKey internalKey;
@@ -109,7 +126,11 @@ public class TokenService {
     public boolean isAccessTokenValid(String token) {
         try {
             Claims claims = parseClaims(token);
-            return !claims.getExpiration().toInstant().isBefore(Instant.now());
+            // Reject only if the token expired more than CLOCK_SKEW_LEEWAY ago.
+            // A token whose `exp` is up to 30 s in the past is still accepted to
+            // tolerate client/server clock drift (NTP jitter, mobile clocks).
+            Instant cutoff = Instant.now().minus(CLOCK_SKEW_LEEWAY);
+            return !claims.getExpiration().toInstant().isBefore(cutoff);
         } catch (JwtException | IllegalArgumentException e) {
             log.warn("JWT validation failed, reason={}", e.getMessage());
             return false;
@@ -120,6 +141,7 @@ public class TokenService {
         try {
             Jwts.parser()
                     .verifyWith(internalKey)
+                    .clockSkewSeconds(CLOCK_SKEW_LEEWAY.toSeconds())
                     .build()
                     .parseSignedClaims(token);
             return true;
@@ -139,6 +161,7 @@ public class TokenService {
         try {
             claims = Jwts.parser()
                     .verifyWith(internalKey)
+                    .clockSkewSeconds(CLOCK_SKEW_LEEWAY.toSeconds())
                     .build()
                     .parseSignedClaims(token)
                     .getPayload();
@@ -168,8 +191,16 @@ public class TokenService {
     }
 
     private Claims parseClaims(String token) {
+        // Defence-in-depth: ``verifyWith(SecretKey)`` causes jjwt 0.12+ to
+        // reject any token whose ``alg`` header does not match a HMAC family
+        // member (HS256/HS384/HS512), so ``alg: none`` and asymmetric-key
+        // forgeries are inherently rejected.  ``parseSignedClaims`` further
+        // refuses unsigned JWTs.  ``clockSkewSeconds`` matches
+        // ``isAccessTokenValid`` so the parser-level expiration check uses the
+        // same leeway as our explicit check.
         return Jwts.parser()
                 .verifyWith(accessKey)
+                .clockSkewSeconds(CLOCK_SKEW_LEEWAY.toSeconds())
                 .build()
                 .parseSignedClaims(token)
                 .getPayload();

@@ -107,8 +107,10 @@ public class UserApiConfigService {
         if (request.visionModel() != null) {
             config.setVisionModel(request.visionModel().isBlank() ? null : request.visionModel());
         }
+        // contextWindow: null = don't change; 0 = explicitly clear (revert to
+        // auto-resolution by the Python agent); positive = user override.
         if (request.contextWindow() != null) {
-            config.setContextWindow(request.contextWindow());
+            config.setContextWindow(request.contextWindow() == 0 ? null : request.contextWindow());
         }
         config.setUpdatedAt(Instant.now());
         config = repository.save(config);
@@ -131,16 +133,20 @@ public class UserApiConfigService {
 
     /**
      * Activate a config and deactivate all others (single-active invariant).
+     *
+     * <p>Implemented as a single atomic UPDATE statement so concurrent activate
+     * calls converge to exactly one active row — see AGENTS.md core constraint #9.</p>
      */
     @Transactional(timeout = 30)
     public UserApiConfigResponse activate(User user, UserApiConfigActivateRequest request) {
+        // Verify ownership before mutating; throw 400 rather than silently no-op.
         UserApiConfig config = repository.findByIdAndUserId(request.id(), user.getId())
                 .orElseThrow(() -> new BadRequestException("API config not found"));
 
-        repository.deactivateAllByUserId(user.getId());
-        config.setActive(true);
-        config.setUpdatedAt(Instant.now());
-        config = repository.save(config);
+        repository.atomicActivate(user.getId(), config.getId(), Instant.now());
+        // Re-read to get the freshly persisted state (active=true, updatedAt=now).
+        config = repository.findByIdAndUserId(request.id(), user.getId())
+                .orElseThrow(() -> new BadRequestException("API config not found"));
 
         log.info("api config activated, userId={} id={} provider={}", user.getId(), config.getId(), config.getProvider());
         UserApiConfigResponse response = toResponse(config);
@@ -185,26 +191,30 @@ public class UserApiConfigService {
     @Transactional(readOnly = true)
     public UserApiConfigInternalResponse getActiveForInternal(Long userId) {
         return repository.findByUserIdAndActiveTrue(userId)
-                .map(c -> {
-                    try {
-                        return new UserApiConfigInternalResponse(
-                                c.getId(),
-                                c.getProvider(),
-                                encryptor.decrypt(c.getEncryptedApiKey()),
-                                c.getModel(),
-                                c.getBaseUrl(),
-                                c.isSupportsVision(),
-                                c.isEnableThinking(),
-                                c.getVisionModel(),
-                                c.getContextWindow()
-                        );
-                    } catch (ApiKeyEncryptor.ApiKeyDecryptionException e) {
-                        log.error("Failed to decrypt API key for user={}, configId={}",
-                                userId, c.getId(), e);
-                        return null;
-                    }
-                })
+                .map(this::toInternalResponse)
                 .orElse(null);
+    }
+
+    /**
+     * Returns ALL configs for a user with decrypted API keys.
+     *
+     * <p>Called by the Python agent to discover non-active configs that may
+     * serve as image-generation backends (cross-provider image gen).
+     * Active config is listed first, then the rest ordered by creation time.
+     *
+     * <p>Configs whose keys fail decryption are silently skipped.
+     */
+    @Transactional(readOnly = true)
+    public List<UserApiConfigInternalResponse> listAllForInternal(Long userId) {
+        return repository.findAllByUserIdOrderByCreatedAtAsc(userId).stream()
+                .sorted((a, b) -> {
+                    // Active first, then by createdAt ascending.
+                    if (a.isActive() != b.isActive()) return a.isActive() ? -1 : 1;
+                    return a.getCreatedAt().compareTo(b.getCreatedAt());
+                })
+                .map(this::toInternalResponse)
+                .filter(java.util.Objects::nonNull)
+                .toList();
     }
 
     /**
@@ -219,25 +229,7 @@ public class UserApiConfigService {
     @Transactional(readOnly = true)
     public UserApiConfigInternalResponse getByIdForInternal(Long userId, UUID configId) {
         return repository.findByIdAndUserId(configId, userId)
-                .map(c -> {
-                    try {
-                        return new UserApiConfigInternalResponse(
-                                c.getId(),
-                                c.getProvider(),
-                                encryptor.decrypt(c.getEncryptedApiKey()),
-                                c.getModel(),
-                                c.getBaseUrl(),
-                                c.isSupportsVision(),
-                                c.isEnableThinking(),
-                                c.getVisionModel(),
-                                c.getContextWindow()
-                        );
-                    } catch (ApiKeyEncryptor.ApiKeyDecryptionException e) {
-                        log.error("Failed to decrypt API key for user={}, configId={}",
-                                userId, c.getId(), e);
-                        return null;
-                    }
-                })
+                .map(this::toInternalResponse)
                 .orElse(null);
     }
 
@@ -281,7 +273,7 @@ public class UserApiConfigService {
         return new UserApiConfigResponse(
                 config.getId(),
                 config.getProvider(),
-                ApiKeyEncryptor.mask(encryptor.decrypt(config.getEncryptedApiKey())),
+                safeMaskApiKey(config),
                 config.getModel(),
                 config.getBaseUrl(),
                 config.getLabel(),
@@ -294,5 +286,44 @@ public class UserApiConfigService {
                 config.getCreatedAt(),
                 config.getUpdatedAt()
         );
+    }
+
+    /**
+     * Decrypt-then-mask the API key, falling back to a placeholder if decryption
+     * fails (e.g. {@code API_KEY_ENCRYPTION_SECRET} was rotated).  Avoids surfacing
+     * cipher-layer exceptions to callers — the operator can still list / rename /
+     * delete the broken entry from the UI.
+     */
+    private String safeMaskApiKey(UserApiConfig config) {
+        try {
+            return ApiKeyEncryptor.mask(encryptor.decrypt(config.getEncryptedApiKey()));
+        } catch (ApiKeyEncryptor.ApiKeyDecryptionException e) {
+            log.warn("Failed to decrypt API key for masking, configId={} reason={}",
+                    config.getId(), e.getMessage());
+            return "****decrypt-failed****";
+        }
+    }
+
+    /**
+     * Decrypt and map a config entity to the internal response DTO.
+     * Returns null when decryption fails (caller must filter).
+     */
+    private UserApiConfigInternalResponse toInternalResponse(UserApiConfig c) {
+        try {
+            return new UserApiConfigInternalResponse(
+                    c.getId(),
+                    c.getProvider(),
+                    encryptor.decrypt(c.getEncryptedApiKey()),
+                    c.getModel(),
+                    c.getBaseUrl(),
+                    c.isSupportsVision(),
+                    c.isEnableThinking(),
+                    c.getVisionModel(),
+                    c.getContextWindow()
+            );
+        } catch (ApiKeyEncryptor.ApiKeyDecryptionException e) {
+            log.error("Failed to decrypt API key for configId={}", c.getId(), e);
+            return null;
+        }
     }
 }

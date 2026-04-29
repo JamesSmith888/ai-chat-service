@@ -1,5 +1,7 @@
 package org.jim.aichatservice.apiconfig.dto;
 
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -60,8 +62,21 @@ public record UserApiConfigCreateRequest(
         String visionModel,
 
         /**
-         * Context window size (tokens) as reported by the provider's model listing API.
-         * Null when unknown.
+         * Context window size (input tokens) for the selected model.
+         *
+         * <ul>
+         *   <li>{@code null} — Python agent will resolve at runtime via the
+         *       provider's {@code /models} field or its built-in heuristic
+         *       table.  This is the recommended default — it always reflects
+         *       the latest table without re-saving the config.</li>
+         *   <li>positive integer — user-supplied override that wins over
+         *       both the provider response and the heuristic table.</li>
+         * </ul>
+         *
+         * <p>{@code 0} is rejected by validation; use the update endpoint with
+         * {@code contextWindow=0} to clear an existing override.
          */
+        @Min(value = 1, message = "Context window must be ≥ 1")
+        @Max(value = 2_000_000, message = "Context window must be ≤ 2,000,000")
         Integer contextWindow
 ) {}

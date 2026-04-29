@@ -5,6 +5,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.jim.aichatservice.auth.JwtFilter;
 import org.jim.aichatservice.common.ApiResponse;
+import org.jim.aichatservice.common.ratelimit.IpRateLimitFilter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.MediaType;
@@ -25,6 +26,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 public class SecurityConfig {
 
     private final JwtFilter jwtFilter;
+    private final IpRateLimitFilter ipRateLimitFilter;
     private final ObjectMapper objectMapper;
 
     @Bean
@@ -64,6 +66,14 @@ public class SecurityConfig {
                 // Protected: subscription CRUD and notification inbox require a valid user JWT
                 .requestMatchers("/api/v1/subscriptions/**").authenticated()
                 .requestMatchers("/api/v1/notification/**").authenticated()
+                // Internal: per-user preferences (e.g. approval_mode) for the Python agent
+                .requestMatchers("/api/v1/preferences/internal/**").permitAll()
+                // Protected: user-facing preference CRUD requires a valid user JWT
+                .requestMatchers("/api/v1/preferences/**").authenticated()
+                // Internal: model_catalog lookup for the Python agent (validated by internal JWT inside the controller)
+                .requestMatchers("/api/v1/model-catalog/internal/**").permitAll()
+                // Protected: catalog browse / admin observability endpoints require a valid user JWT
+                .requestMatchers("/api/v1/model-catalog/**").authenticated()
                 // Marketplace admin: requires ADMIN role
                 .requestMatchers("/api/v1/marketplace/admin/**").hasRole("ADMIN")
                 // Marketplace transactional actions: install / uninstall / rate — require JWT
@@ -91,7 +101,10 @@ public class SecurityConfig {
                     );
                 })
             )
-            .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class);
+            .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)
+            // IP rate-limit fires before JwtFilter so anonymous spam can't even reach
+            // the JWT parser.  Authenticated requests are skipped inside the filter.
+            .addFilterBefore(ipRateLimitFilter, JwtFilter.class);
 
         return http.build();
     }

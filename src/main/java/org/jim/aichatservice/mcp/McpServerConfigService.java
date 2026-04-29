@@ -94,6 +94,22 @@ public class McpServerConfigService {
         log.info("MCP server config deleted, userId={} id={}", user.getId(), request.id());
     }
 
+    /**
+     * Idempotent delete-by-name used by the marketplace uninstall flow so that
+     * uninstalling an MCP item also removes the corresponding row from
+     * {@code mcp_server_configs}.  Mirrors {@code UserSkillService#deleteByNameIfExists}
+     * so install / uninstall / re-install round-trips remain symmetric.  Without
+     * this hook, a marketplace MCP uninstall left an orphan row behind and the
+     * subsequent re-install threw "MCP server name already exists".
+     */
+    @Transactional(timeout = 30)
+    public void deleteByNameIfExists(User user, String name) {
+        repository.findByUserIdAndName(user.getId(), name).ifPresent(config -> {
+            repository.delete(config);
+            log.info("MCP server config deleted via marketplace uninstall, userId={} name={}", user.getId(), name);
+        });
+    }
+
     @Transactional(timeout = 30)
     public McpServerResponse toggle(User user, McpServerToggleRequest request) {
         McpServerConfig config = repository.findByIdAndUserId(request.id(), user.getId())
@@ -137,8 +153,11 @@ public class McpServerConfigService {
 
         log.info("MCP server inspect requested, userId={} name={} url={}", user.getId(), config.getName(), config.getUrl());
 
-        // Decrypt headers for forwarding to Python agent
-        Map<String, String> headers = headersCrypto.decrypt(config.getHeadersEncrypted());
+        // Decrypt headers for forwarding to Python agent.  If decryption fails (e.g.
+        // API_KEY_ENCRYPTION_SECRET rotation), fall back to no headers so the inspect
+        // call can still reach the upstream URL — the user can then re-enter the
+        // headers in the UI.
+        Map<String, String> headers = safeDecryptHeaders(config);
 
         try {
             McpServerInspectResponse result = restClient.post()
@@ -172,7 +191,7 @@ public class McpServerConfigService {
                         c.getName(),
                         c.getUrl(),
                         c.isRequiresAuth(),
-                        headersCrypto.decrypt(c.getHeadersEncrypted())  // decrypted plaintext for Python
+                        safeDecryptHeaders(c)  // decrypted plaintext for Python; empty map on decrypt failure
                 ))
                 .toList();
         return new McpServerInternalListResponse(servers);
@@ -181,7 +200,7 @@ public class McpServerConfigService {
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     private McpServerResponse toResponse(McpServerConfig config) {
-        Map<String, String> decrypted = headersCrypto.decrypt(config.getHeadersEncrypted());
+        Map<String, String> decrypted = safeDecryptHeaders(config);
         Map<String, String> masked = decrypted.isEmpty() ? null : McpHeadersCrypto.maskValues(decrypted);
         return new McpServerResponse(
                 config.getId(),
@@ -192,6 +211,21 @@ public class McpServerConfigService {
                 config.getCreatedAt(),
                 masked
         );
+    }
+
+    /**
+     * Decrypt headers tolerantly: returns an empty map (instead of throwing) if the
+     * ciphertext is unreadable.  Logged at WARN so operators can detect stale entries
+     * after a key rotation, but the per-request flow is preserved.
+     */
+    private Map<String, String> safeDecryptHeaders(McpServerConfig config) {
+        try {
+            return headersCrypto.decrypt(config.getHeadersEncrypted());
+        } catch (McpHeadersCrypto.McpHeadersDecryptionException e) {
+            log.warn("Failed to decrypt MCP headers, configId={} name={} reason={}",
+                    config.getId(), config.getName(), e.getMessage());
+            return Collections.emptyMap();
+        }
     }
 }
 

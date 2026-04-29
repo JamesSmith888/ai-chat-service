@@ -74,8 +74,8 @@
 
         <!-- Flyway -->
         <dependency>
-            <groupId>org.flywaydb</groupId>
-            <artifactId>flyway-core</artifactId>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-flyway</artifactId>
         </dependency>
         <dependency>
             <groupId>org.flywaydb</groupId>
@@ -127,6 +127,11 @@
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
                 <configuration>
+                    <!-- Explicit heap limits prevent the OS OOM-killer from
+                         terminating the process when the JVM ergonomic defaults
+                         allocate too much (or too little) memory.  512m is
+                         generous for this service; adjust for the deployment target. -->
+                    <jvmArguments>-Xmx512m -Xms256m</jvmArguments>
                     <excludes>
                         <exclude>
                             <groupId>org.projectlombok</groupId>

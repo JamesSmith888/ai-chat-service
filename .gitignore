@@ -31,3 +31,6 @@ build/
 
 ### VS Code ###
 .vscode/
+
+# Local scratch / one-off patch scripts (must not be committed)
+patch_*.py

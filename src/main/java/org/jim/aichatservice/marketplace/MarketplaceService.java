@@ -3,6 +3,7 @@ package org.jim.aichatservice.marketplace;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jim.aichatservice.common.exception.BadRequestException;
+import org.jim.aichatservice.common.util.SqlUtils;
 import org.jim.aichatservice.marketplace.dto.*;
 import org.jim.aichatservice.mcp.McpServerConfigService;
 import org.jim.aichatservice.mcp.dto.McpServerCreateRequest;
@@ -45,8 +46,8 @@ public class MarketplaceService {
         String itemType  = blankToNull(req.itemType());
         // Escape LIKE special characters before passing to the repository so that
         // user-supplied wildcards (%, _, \) are matched literally.  The JPQL query
-        // uses ESCAPE '\\'  to honour these escapes.
-        String keyword   = escapeLikePattern(blankToNull(req.keyword()));
+        // declares ESCAPE '\\' to honour these escapes.  See AGENTS.md core constraint #8.
+        String keyword   = SqlUtils.escapeLikeKeyword(blankToNull(req.keyword()));
 
         Page<MarketplaceItem> page = itemRepository.findByFilters(
                 itemType, req.categoryId(), keyword, pageRequest);
@@ -183,9 +184,16 @@ public class MarketplaceService {
             }
         }
 
-        // Remove the corresponding user_skills entry created during install.
+        // Remove the corresponding domain row created during install so the next
+        // install of the same item does not collide on the unique (user_id, name)
+        // constraint.  Both branches use idempotent delete-by-name to stay safe
+        // under concurrent uninstall requests.  Historic regression: only SKILL
+        // had this hook, leaving MCP uninstalls with an orphan row that blocked
+        // any future reinstall ("MCP server name already exists").
         if ("SKILL".equals(item.getItemType())) {
             skillService.deleteByNameIfExists(user, item.getName());
+        } else if ("MCP".equals(item.getItemType())) {
+            mcpService.deleteByNameIfExists(user, item.getName());
         }
 
         log.info("Marketplace item uninstalled, userId={} itemId={}", user.getId(), item.getId());
@@ -274,18 +282,4 @@ public class MarketplaceService {
         return (s == null || s.isBlank()) ? null : s;
     }
 
-    /**
-     * Escape LIKE/ILIKE special characters so the keyword is matched literally.
-     * Uses {@code !} as the ESCAPE character (matching the JPQL {@code ESCAPE '!'} clause)
-     * to avoid backslash interpretation conflicts across Java text blocks, JPQL, and Hibernate HQL.
-     * Characters escaped: {@code !} (escape char itself, must be first), {@code %}, {@code _}.
-     * Returns {@code null} unchanged (preserves the "IS NULL" short-circuit in JPQL).
-     */
-    static String escapeLikePattern(String keyword) {
-        if (keyword == null) return null;
-        return keyword
-                .replace("!", "!!")
-                .replace("%", "!%")
-                .replace("_", "!_");
-    }
 }

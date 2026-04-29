@@ -3,4 +3,4 @@
 -- model listing API.  Used by the Python agent to compute history window without
 -- falling back to heuristic lookup tables.
 
-ALTER TABLE user_api_configs ADD COLUMN context_window INTEGER DEFAULT NULL;
+ALTER TABLE user_api_configs ADD COLUMN IF NOT EXISTS context_window INTEGER DEFAULT NULL;

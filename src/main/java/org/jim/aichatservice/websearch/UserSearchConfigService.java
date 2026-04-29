@@ -138,11 +138,18 @@ public class UserSearchConfigService {
     @Transactional(readOnly = true)
     public UserSearchConfigInternalResponse getActiveForInternal(Long userId) {
         return repository.findByUserIdAndActiveTrue(userId)
-                .map(c -> new UserSearchConfigInternalResponse(
-                        c.getId(),
-                        c.getProvider(),
-                        encryptor.decrypt(c.getEncryptedApiKey())
-                ))
+                .map(c -> {
+                    try {
+                        return new UserSearchConfigInternalResponse(
+                                c.getId(),
+                                c.getProvider(),
+                                encryptor.decrypt(c.getEncryptedApiKey())
+                        );
+                    } catch (ApiKeyEncryptor.ApiKeyDecryptionException e) {
+                        log.error("Failed to decrypt search API key for configId={}", c.getId(), e);
+                        return null;
+                    }
+                })
                 .orElse(null);
     }
 
@@ -173,10 +180,18 @@ public class UserSearchConfigService {
     }
 
     private UserSearchConfigResponse toResponse(UserSearchConfig config) {
+        String maskedKey;
+        try {
+            maskedKey = ApiKeyEncryptor.mask(encryptor.decrypt(config.getEncryptedApiKey()));
+        } catch (ApiKeyEncryptor.ApiKeyDecryptionException e) {
+            log.warn("Failed to decrypt search API key for masking, configId={} reason={}",
+                    config.getId(), e.getMessage());
+            maskedKey = "****decrypt-failed****";
+        }
         return new UserSearchConfigResponse(
                 config.getId(),
                 config.getProvider(),
-                ApiKeyEncryptor.mask(encryptor.decrypt(config.getEncryptedApiKey())),
+                maskedKey,
                 config.isActive(),
                 config.getCreatedAt(),
                 config.getUpdatedAt()

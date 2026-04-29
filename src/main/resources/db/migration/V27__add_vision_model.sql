@@ -5,4 +5,4 @@
 -- fall back to platform VISION_PROVIDER env vars.
 
 ALTER TABLE user_api_configs
-    ADD COLUMN vision_model VARCHAR(100) DEFAULT NULL;
+    ADD COLUMN IF NOT EXISTS vision_model VARCHAR(100) DEFAULT NULL;

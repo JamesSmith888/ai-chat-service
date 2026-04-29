@@ -70,10 +70,16 @@ ai-chat-service/
 │   │   │   │   └── dto/
 │   │   │   ├── marketplace/            # 扩展市场域（items/categories/ratings/installs/registries）
 │   │   │   │   └── dto/
+│   │   │   ├── modelcatalog/           # 模型上下文窗口字典域（V30；operator 维护，Python 端经 ModelCatalogClient 拉取）
+│   │   │   │   ├── ModelCatalogController.java        # 用户/admin 端 list/recent-unknowns
+│   │   │   │   ├── ModelCatalogInternalController.java # Python 内部 resolve/list-all/report-unknown
+│   │   │   │   ├── ModelCatalogService.java           # Caffeine 缓存 + invalidatePythonCacheAsync()
+│   │   │   │   ├── ModelCatalogResolver.java          # exact/prefix/regex 匹配
+│   │   │   │   └── dto/
 │   │   │   └── config/                 # 配置（SecurityConfig / JacksonConfig / JpaConfig / AgentClientConfig）
 │   │   └── resources/
 │   │       ├── application.yml
-│   │       └── db/migration/           # Flyway 迁移脚本（V1–V22）
+│   │       └── db/migration/           # Flyway 迁移脚本（V1–V30）
 │   └── test/
 └── .env.example
 ```
@@ -109,3 +115,6 @@ ai-chat-service/
 | V25 | `add_performance_indexes`（3 个性能索引：memories user_type、marketplace featured、anonymous_quotas created_at）|
 | V26 | `repair_memory_fts`（修复 FTS 触发器/索引）|
 | V27 | `add_vision_model`（`user_api_configs` 新增 `vision_model VARCHAR(100)` 列，用户可配置专用视觉模型）|
+| V28 | `add_context_window`（`user_api_configs.context_window INTEGER`，per-row 上下文窗口手动 override；`0` Service 层翻 NULL）|
+| V29 | `create_user_preferences`（用户偏好键值表）|
+| V30 | `create_model_catalog`（**全局** 模型上下文窗口字典表，`(provider, model_pattern, pattern_type, context_window, source)`，操作员维护；`source ∈ {official_doc, community_inferred, user_reported}` CHECK；服务端 Caffeine 5 min 缓存 + Python 端 TTL+SWR + invalidation broadcast。详见 ai-chat-agent 约束 #57） |

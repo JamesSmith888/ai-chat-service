@@ -74,3 +74,13 @@ apikey:
     # encryption key that protects all stored user API Keys.
     # Generate with: openssl rand -base64 32
     secret: ${API_KEY_ENCRYPTION_SECRET}
+
+# Per-IP rate limiting for unauthenticated public endpoints (currently /api/v1/marketplace/**).
+# See common/ratelimit/IpRateLimitFilter.java for behaviour.
+app:
+  rate-limit:
+    public-requests-per-minute: ${RATE_LIMIT_PUBLIC_RPM:60}
+    # Number of trusted reverse proxies in front of this service.  Set 0 (default)
+    # when no proxy is in use; otherwise set to the exact hop count to enable
+    # X-Forwarded-For-aware client IP extraction.  See AGENTS.md SECURITY.md.
+    trusted-proxy-count: ${TRUSTED_PROXY_COUNT:0}

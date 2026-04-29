@@ -72,3 +72,43 @@ anyRequest                         → permitAll()   # 其余暂时开放
 
 - Java 返回 401 时，Flutter 的 `AuthInterceptor` 自动用 refresh token 续签，续签成功后重试原请求
 - 续签失败则清除所有本地 token，用户状态变为未登录
+
+---
+
+## 内部 JWT 与跨服务认证
+
+### 内部端点鉴权契约
+
+所有 `*InternalController` 必须使用 `tokenService.validateAndExtractUserId(String authHeader)` 从内部 JWT 的 `uid` Claim 中提取 `Long` 型 userId，并在 Claim 缺失或签名无效时返回 401。**禁止**读取 `@RequestHeader("X-User-Id")` 作为身份标识——该 Header 可被服务内部任意伪造（OWASP A01）。
+
+实现模式：
+1. 调用 `validateAndExtractUserId(authHeader)` 获得 userId
+2. 若返回 `null` 则直接 `return ApiResponse.unauthorized()`
+3. 以该 userId 进行业务逻辑
+
+所有 `*InternalController.validateInternalToken(String authHeader)` 的旧接口已废弃，禁止新增调用。注意 `authHeader == null || authHeader.isBlank()` 仍须在 `startsWith("Bearer ")` 前判断以防 NPE。
+
+### Java → Python 内部调用
+
+所有 Java 服务主动调用 Python 的场景（包括 `SubscriptionExecutor`）必须使用 `tokenService.generateInternalTokenForUser(String.valueOf(userId))` 生成带 `uid` Claim 的用户级 JWT，**禁止**使用 `generateInternalServiceToken()`（不含 `uid` Claim，Python 侧 `get_internal_token_uid` 会返回 null 导致 401）。Python 端点通过 `get_internal_token_uid` FastAPI 依赖从 JWT 提取用户 ID。
+
+### JWT 时钟容差
+
+`TokenService` 在 access token / internal token 校验时统一应用 `CLOCK_SKEW_LEEWAY = 30s`：
+- `isAccessTokenValid()` 在显式过期检查中使用 `Instant.now().minus(CLOCK_SKEW_LEEWAY)` 作为过期截止点
+- `isInternalTokenValid()` / `parseClaims()` / `extractInternalUserId()` 通过 `Jwts.parser().clockSkewSeconds(CLOCK_SKEW_LEEWAY.toSeconds())` 在解析层应用同等容差
+
+30s 与 RFC 7519 §4.1.4 "小幅 leeway" 推荐一致：足以吸收 NTP 抖动和移动设备时钟偏差，但不足以让攻击者重用刚被吊销的 Token。
+
+### JWT 密钥长度校验
+
+`TokenService` 构造器在生成 `SecretKey` 前校验 `jwtSecret` 和 `internalSecret` 的 UTF-8 字节长度 ≥ 32（256 bits for HMAC-SHA256），不满足时抛出 `IllegalArgumentException` 使应用启动失败。避免运行时因弱密钥导致难以诊断的签名/验证错误。
+
+### API Key 加密密钥校验
+
+`ApiKeyEncryptionConfig.aesBytesEncryptor` Bean 在 Base64 解码 `API_KEY_ENCRYPTION_SECRET` 时捕获 `IllegalArgumentException`，提供明确的错误信息指出密钥不是有效 Base64 格式，区别于解码后长度不等于 32 字节的错误。
+
+### MemoryService value 大小限制
+
+`MemoryService.put()` 写入前校验 `req.value().toString().length() > MAX_VALUE_SERIALIZED_BYTES`（`MAX_VALUE_SERIALIZED_BYTES=10_000`），超限时抛出 `BadRequestException`。防止恶意或错误的客户端写入超大 blob 撑满 `user_memories` 表行 / embedding 列。Python 侧 `save_memory` 工具同样有 2000 字符的内容安全校验；Java 侧 10_000 字符兜底为最后防线。
+

@@ -52,23 +52,21 @@ public class QuotaService {
      * The device count is taken as the authoritative source: if it exceeds what the
      * caller already knows about, the higher value is returned so the client can sync.
      *
-     * <p>Two-step atomic pattern:
-     * <ol>
-     *   <li>Read the current count (under the transaction lock).</li>
-     *   <li>Atomically reset to 0 only if count &gt; 0, preventing a concurrent
-     *       {@code increment} between steps from silently zeroing an in-flight message.</li>
-     * </ol>
-     * </p>
+     * <p>Atomicity is guaranteed by acquiring a row-level lock via
+     * {@code SELECT ... FOR UPDATE} before reading the count.  Any concurrent
+     * {@link #increment} call will block on the same row lock until this
+     * transaction commits, so the increment either runs entirely before the
+     * read (already included in the transferred count) or entirely after the
+     * reset (preserved for the new user record).  Neither path can lose an
+     * update.</p>
      */
     @Transactional(timeout = 30)
     public QuotaResponse transfer(QuotaTransferRequest request) {
-        AnonymousQuota quota = quotaRepository.findById(request.deviceId()).orElse(null);
-        int count = quota != null ? quota.getMessageCount() : 0;
+        Integer locked = quotaRepository.findCountForUpdate(request.deviceId());
+        int count = locked != null ? locked : 0;
         if (count > 0) {
-            // Atomic reset: only succeeds if message_count > 0 at DB level,
-            // so a concurrent increment arriving between the findById and this
-            // statement is not lost — the caller will see the updated count on
-            // their next sync call.
+            // Within the same transaction: the row is already locked above,
+            // so this UPDATE is guaranteed to operate on the value we just read.
             quotaRepository.atomicReset(request.deviceId());
         }
         log.info("Anonymous quota transferred, deviceId={} transferredCount={}", request.deviceId(), count);

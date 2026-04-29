@@ -1,5 +1,7 @@
 package org.jim.aichatservice.apiconfig.dto;
 
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
@@ -58,7 +60,23 @@ public record UserApiConfigUpdateRequest(
         String visionModel,
 
         /**
-         * Context window (tokens).  Null = keep existing value.
+         * Context window in input tokens for the selected model.
+         *
+         * <ul>
+         *   <li>{@code null} — keep the existing value (partial update).</li>
+         *   <li>{@code 0} — explicitly clear the manual override; the
+         *       Python agent will then re-resolve the value from the
+         *       provider's {@code /models} response (when available) or its
+         *       built-in heuristic table on every chat turn.</li>
+         *   <li>positive integer — user-supplied override that wins over
+         *       both the provider response and the heuristic table.</li>
+         * </ul>
+         *
+         * <p>The upper bound (2,000,000) is a sanity clamp — well above any
+         * real model in production today (Gemini 1.5 Pro at 2 M is the
+         * current ceiling) and protects against typos like an extra zero.
          */
+        @Min(value = 0, message = "Context window must be ≥ 0")
+        @Max(value = 2_000_000, message = "Context window must be ≤ 2,000,000")
         Integer contextWindow
 ) {}

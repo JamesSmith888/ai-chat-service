@@ -22,6 +22,25 @@ public interface UserApiConfigRepository extends JpaRepository<UserApiConfig, UU
     @Query("UPDATE UserApiConfig c SET c.active = false WHERE c.user.id = :userId")
     void deactivateAllByUserId(@Param("userId") Long userId);
 
+    /**
+     * Atomically activate exactly one config and deactivate all siblings in a single
+     * UPDATE.  Replaces the legacy two-step (deactivateAll + setActive(true)) pattern
+     * which had a TOCTOU window where a concurrent call could leave zero or two
+     * configs marked active.  See AGENTS.md core constraint #9.
+     */
+    @Modifying
+    @Query("""
+            UPDATE UserApiConfig c
+            SET c.active    = (c.id = :configId),
+                c.updatedAt = :now
+            WHERE c.user.id = :userId
+              AND (c.active = true OR c.id = :configId)
+            """)
+    int atomicActivate(
+            @Param("userId") Long userId,
+            @Param("configId") UUID configId,
+            @Param("now") java.time.Instant now);
+
     /** Flag the active config as needing an update (called by Python on auth failure). */
     @Modifying
     @Query("UPDATE UserApiConfig c SET c.needsUpdate = true WHERE c.user.id = :userId AND c.active = true")

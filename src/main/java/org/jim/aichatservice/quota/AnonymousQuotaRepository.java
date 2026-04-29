@@ -46,6 +46,31 @@ public interface AnonymousQuotaRepository extends JpaRepository<AnonymousQuota, 
     int atomicReset(@Param("deviceId") String deviceId);
 
     /**
+     * Atomically read-and-reset message_count in a single transaction.
+     *
+     * <p>Used by {@link QuotaService#transfer} to avoid the read-modify-write
+     * race against concurrent {@code atomicIncrement} calls. The pattern is:
+     * <ol>
+     *   <li>Acquire a row-level lock with {@code SELECT ... FOR UPDATE}
+     *       — blocks any concurrent INSERT … ON CONFLICT DO UPDATE that
+     *       targets the same {@code device_id} until this transaction commits.</li>
+     *   <li>Caller reads the count from the returned entity.</li>
+     *   <li>Caller invokes {@link #atomicReset(String)} (or this method again
+     *       with a follow-up zeroing query) before commit.</li>
+     * </ol>
+     * Because the lock is held until commit, a concurrent {@code atomicIncrement}
+     * either runs entirely before this read (already counted) or entirely after
+     * the reset (counted toward the next billing cycle). No update can be lost.</p>
+     */
+    @Query(value = """
+            SELECT message_count
+            FROM anonymous_quotas
+            WHERE device_id = :deviceId
+            FOR UPDATE
+            """, nativeQuery = true)
+    Integer findCountForUpdate(@Param("deviceId") String deviceId);
+
+    /**
      * Delete anonymous quota records older than the given cutoff.
      * Used by the nightly TTL cleanup to prevent unbounded table growth.
      * Returns the count of deleted rows.

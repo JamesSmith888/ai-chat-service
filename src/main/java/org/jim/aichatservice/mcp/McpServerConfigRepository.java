@@ -14,5 +14,7 @@ public interface McpServerConfigRepository extends JpaRepository<McpServerConfig
 
     Optional<McpServerConfig> findByIdAndUserId(UUID id, Long userId);
 
+    Optional<McpServerConfig> findByUserIdAndName(Long userId, String name);
+
     boolean existsByUserIdAndName(Long userId, String name);
 }

@@ -55,6 +55,9 @@ public class McpHeadersCrypto {
     /**
      * Decrypt a previously encrypted byte array back to a headers map.
      * Returns an empty map when {@code encrypted} is null or empty.
+     *
+     * @throws McpHeadersDecryptionException when the ciphertext is corrupted
+     *         or was encrypted with a different secret.
      */
     public Map<String, String> decrypt(byte[] encrypted) {
         if (encrypted == null || encrypted.length == 0) {
@@ -64,14 +67,24 @@ public class McpHeadersCrypto {
         try {
             plainBytes = encryptor.decrypt(encrypted);
         } catch (Exception e) {
-            throw new IllegalStateException(
+            throw new McpHeadersDecryptionException(
                     "Failed to decrypt MCP headers — possible secret mismatch or data corruption", e);
         }
         try {
             String json = new String(plainBytes, StandardCharsets.UTF_8);
             return objectMapper.readValue(json, MAP_TYPE);
         } catch (JsonProcessingException e) {
-            throw new IllegalStateException("Failed to deserialise decrypted MCP headers", e);
+            throw new McpHeadersDecryptionException("Failed to deserialise decrypted MCP headers", e);
+        }
+    }
+
+    /**
+     * Unchecked exception indicating MCP headers decryption / deserialisation failed.
+     * Callers should catch this and degrade to an empty headers map for the affected entry.
+     */
+    public static class McpHeadersDecryptionException extends RuntimeException {
+        public McpHeadersDecryptionException(String message, Throwable cause) {
+            super(message, cause);
         }
     }
 

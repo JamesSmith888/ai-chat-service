@@ -9,7 +9,10 @@ import org.jim.aichatservice.common.exception.UnauthorizedException;
 import org.jim.aichatservice.skills.dto.SkillActivateRequest;
 import org.jim.aichatservice.skills.dto.SkillFileContentResponse;
 import org.jim.aichatservice.skills.dto.SkillFileInternalRequest;
+import org.jim.aichatservice.skills.dto.UserSkillCreateRequest;
 import org.jim.aichatservice.skills.dto.UserSkillInternalListResponse;
+import org.jim.aichatservice.skills.dto.UserSkillInternalUpdateRequest;
+import org.jim.aichatservice.skills.dto.UserSkillResponse;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -75,6 +78,40 @@ public class UserSkillInternalController {
         Long userId = validateAndExtractUserId(authorizationHeader);
         skillService.recordActivation(userId, request.skillName());
         return ResponseEntity.ok(ApiResponse.ok(null));
+    }
+
+    /**
+     * Create a skill on behalf of the Python Agent.
+     *
+     * <p>Reuses the same {@link UserSkillCreateRequest} DTO and validation as
+     * the public endpoint, but authenticates via internal JWT instead of user
+     * session.  The User entity is resolved internally from the JWT uid claim.</p>
+     */
+    @PostMapping("/create")
+    public ResponseEntity<ApiResponse<UserSkillResponse>> createSkill(
+            @RequestHeader("Authorization") String authorizationHeader,
+            @RequestBody @Valid UserSkillCreateRequest request) {
+        Long userId = validateAndExtractUserId(authorizationHeader);
+        UserSkillResponse response = skillService.createInternal(userId, request);
+        log.info("Internal skill created, userId={} name={}", userId, request.name());
+        return ResponseEntity.status(201).body(ApiResponse.ok(response));
+    }
+
+    /**
+     * Update a skill on behalf of the Python Agent (name-based lookup).
+     *
+     * <p>Uses {@link UserSkillInternalUpdateRequest} which identifies the skill
+     * by {@code name} instead of UUID — the Agent only knows skills by name.
+     * The service resolves the skill via {@code (userId, name)}.</p>
+     */
+    @PostMapping("/update")
+    public ResponseEntity<ApiResponse<UserSkillResponse>> updateSkill(
+            @RequestHeader("Authorization") String authorizationHeader,
+            @RequestBody @Valid UserSkillInternalUpdateRequest request) {
+        Long userId = validateAndExtractUserId(authorizationHeader);
+        UserSkillResponse response = skillService.updateInternalByName(userId, request);
+        log.info("Internal skill updated, userId={} name={}", userId, request.name());
+        return ResponseEntity.ok(ApiResponse.ok(response));
     }
 
     /**

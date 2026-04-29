@@ -65,10 +65,12 @@
 | `POST /api/v1/apiconfig/active` | JWT | 返回激活配置（脱敏）|
 | `POST /api/v1/apiconfig/internal/active` | 内部 JWT | Python 专用：返回激活配置的**明文 API Key** |
 | `POST /api/v1/apiconfig/internal/by-id` | 内部 JWT | Python 专用：按 configId 返回指定配置明文（校验所有权）|
+| `POST /api/v1/apiconfig/internal/all` | 内部 JWT | Python 专用：返回用户所有配置明文（active 排最前，按 createdAt 排序），用于跨 Provider 图片生成发现 |
 | `POST /api/v1/apiconfig/internal/flag-needs-update` | 内部 JWT | Python 专用：将激活配置 `needs_update` 设为 true |
 
 - 支持供应商：`deepseek`、`openai`、`anthropic`、`google`、`custom`
 - `supportsVision` 可选 Boolean（默认 true）；`needsUpdate=true` 时 Flutter 显示告警 banner
+- `contextWindow` 可选 Integer（input tokens 上限，1–2,000,000）；`update` 端点支持发送 `0` 作为**显式清除哨兵**，Service 层翻成 `NULL` 让 Python agent 重新走自动解析（provider 响应 → 静态启发表）；Create 端点拒绝 `0`。三态语义：`null=保留` / `0=清除` / `>0=用户 override`
 - API Key 用 AES-256-GCM 加密存储（见 `docs/SECURITY.md`）
 
 ## Memory API（用户长期记忆）
@@ -140,3 +142,19 @@
 - 5 张表：`marketplace_categories`、`marketplace_items`、`marketplace_ratings`、`marketplace_installs`、`marketplace_registries`（V9 迁移）
 - `itemType`：`'MCP'` 或 `'SKILL'`（VARCHAR，非 ENUM）
 - Seed 数据（V9）：9 个内置分类 + 3 个第三方注册表（Smithery、Glama、mcp.run）
+
+## Model Catalog API（模型上下文窗口字典）
+
+| 端点 | 鉴权 | 说明 |
+|---|---|---|
+| `POST /api/v1/model-catalog/list` | JWT | 列出全部 catalog 行（运维 / 管理 UI 使用） |
+| `POST /api/v1/model-catalog/admin/unknowns` | JWT（计划升级 ADMIN） | 最近 30 天 Python 端上报的 `(provider, model)` 未命中观测，驱动 ops 闭环新增 catalog 行 |
+| `POST /api/v1/model-catalog/internal/resolve` | 内部 JWT | Python `app/clients/model_catalog_client.py` 调用：按 `(provider, model)` 顺序匹配 `pattern_type` ∈ {`exact`, `prefix`, `regex`}，返回 `{context_window, source, matched_pattern, matched_pattern_type}` 或 `data: null`（明确未命中）|
+| `POST /api/v1/model-catalog/internal/list-all` | 内部 JWT | 批量同步路径（预留） |
+| `POST /api/v1/model-catalog/internal/report-unknown` | 内部 JWT | Python 端 `unknown` 状态 fire-and-forget 上报，落 `model_catalog_unknown` 表累计观测计数 |
+| `POST /api/v1/model-catalog/cache/invalidate` | 内部 JWT | Python ← Java 推送：`ModelCatalogService` 任意写操作后 `invalidatePythonCacheAsync()` 异步触发，Python 立即清进程内 TTL 缓存 |
+
+- V30 表 `model_catalog(provider, model_pattern, pattern_type, context_window, source, matched_pattern)`：`source ∈ {official_doc, community_inferred, user_reported}` CHECK，operator 维护
+- 服务端使用 Caffeine `5 min` 缓存；Python 端 TTL（`MODEL_CATALOG_REFRESH_TTL_SECONDS` 默 900s）+ stale-while-revalidate + 单飞去重；任一侧失败 fail-open，Python 退化到内联 `_TABLE` heuristics
+- 内部端点签名校验通过 `tokenService` 内部 JWT；catalog 是全局非 per-user 资源，Python 调用方使用 `build_internal_token("system")` 哨兵 uid，Python 侧 `validate_internal_token` 仅校签名
+- 详见 ai-chat-agent `docs/CODING_STANDARDS.md` 约束 #57（四层 fallback 解析 + provenance）

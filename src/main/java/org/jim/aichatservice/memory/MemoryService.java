@@ -3,6 +3,7 @@ package org.jim.aichatservice.memory;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jim.aichatservice.common.exception.BadRequestException;
+import org.jim.aichatservice.common.util.SqlUtils;
 import org.jim.aichatservice.memory.dto.*;
 import org.jim.aichatservice.user.User;
 import org.springframework.dao.InvalidDataAccessResourceUsageException;
@@ -10,11 +11,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
@@ -35,7 +36,11 @@ public class MemoryService {
     private static final int MAX_EPISODIC   = 200;
     private static final int MAX_PROCEDURAL = 50;
 
+    /** Max profile entries in batch-retrieve (defence-in-depth). */
+    private static final int PROFILE_BATCH_LIMIT = 20;
+
     private final UserMemoryRepository repository;
+    private final ExecutorService memoryQueryExecutor;
 
     // ── PUT (upsert) ─────────────────────────────────────────────────────────
 
@@ -126,28 +131,34 @@ public class MemoryService {
     /**
      * Retrieve all 5 memory groups in parallel.
      *
-     * <p>Each query runs as an independent virtual-thread task via
-     * {@link CompletableFuture#supplyAsync} so DB I/O is fully concurrent.
+     * <p>Each query runs on the dedicated {@code memoryQueryExecutor} thread pool
+     * (bounded, 8 platform threads) so DB I/O is concurrent without risking the
+     * unbounded compensating-thread creation inherent to
+     * {@link java.util.concurrent.ForkJoinPool#commonPool() ForkJoinPool.commonPool()}.
      * No {@code @Transactional} — each query opens its own short-lived
      * read connection from the pool (all are SELECT-only).</p>
      */
     public MemoryBatchRetrieveResponse batchRetrieve(Long userId, MemoryBatchRetrieveRequest req) {
-        // Fire all queries concurrently
+        // Fire all queries concurrently on the dedicated bounded executor.
         var profileF = CompletableFuture.supplyAsync(() ->
-                repository.findAllByUserIdAndMemoryTypeOrderByUpdatedAtDesc(userId, "profile")
-                        .stream().map(this::toResponse).toList());
+                repository.findRecentByType(userId, "profile", PROFILE_BATCH_LIMIT)
+                        .stream().map(this::toResponse).toList(),
+                memoryQueryExecutor);
 
         var notesF = CompletableFuture.supplyAsync(() ->
                 searchByStrategy(userId, "note", req.queryEmbedding(), req.embeddingDims(),
-                        req.keyword(), req.notesLimit()));
+                        req.keyword(), req.notesLimit()),
+                memoryQueryExecutor);
 
         var episodicF = CompletableFuture.supplyAsync(() ->
                 searchByStrategy(userId, "episodic", req.queryEmbedding(), req.embeddingDims(),
-                        req.keyword(), req.episodicLimit()));
+                        req.keyword(), req.episodicLimit()),
+                memoryQueryExecutor);
 
         var proceduralF = CompletableFuture.supplyAsync(() ->
                 searchByStrategy(userId, "procedural", null, null,
-                        null, req.proceduralLimit()));
+                        null, req.proceduralLimit()),
+                memoryQueryExecutor);
 
         var summaryF = CompletableFuture.supplyAsync(() -> {
             if (req.threadId() != null && !req.threadId().isBlank()) {
@@ -157,7 +168,7 @@ public class MemoryService {
                         .orElse(null);
             }
             return null;
-        });
+        }, memoryQueryExecutor);
 
         // Await all with a hard timeout: if any DB query hangs we return
         // partial results rather than failing the entire batch — memory context
@@ -351,7 +362,7 @@ public class MemoryService {
         // Tier 3: ILIKE fallback (handles rows without search_vector, stopwords, etc.)
         if (results.isEmpty() && keyword != null && !keyword.isBlank()) {
             results = repository.findByKeywordFallback(
-                    userId, memoryType, escapeLikeKeyword(keyword.strip()), limit);
+                    userId, memoryType, SqlUtils.escapeLikeKeyword(keyword.strip()), limit);
             log.debug("ilike fallback, userId={} type={} keyword='{}' results={}",
                     userId, memoryType, keyword, results.size());
         }
@@ -391,16 +402,4 @@ public class MemoryService {
         return sb.toString();
     }
 
-    /**
-     * Escape special PostgreSQL ILIKE pattern characters in a user-supplied keyword
-     * so the string is matched literally rather than as a wildcard pattern.
-     *
-     * <p>Characters escaped: {@code \} (backslash, must be first), {@code %}, {@code _}.</p>
-     */
-    static String escapeLikeKeyword(String keyword) {
-        return keyword
-                .replace("\\", "\\\\")  // backslash first
-                .replace("%",  "\\%")
-                .replace("_",  "\\_");
-    }
 }

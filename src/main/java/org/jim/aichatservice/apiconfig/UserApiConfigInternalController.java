@@ -78,6 +78,21 @@ public class UserApiConfigInternalController {
         return ResponseEntity.ok(ApiResponse.ok(response));
     }
 
+    /**
+     * List ALL API configs for a user with decrypted keys (active first).
+     *
+     * <p>Used by the Python agent to discover non-active configs that may serve
+     * as image-generation backends (cross-provider image gen).
+     */
+    @PostMapping("/all")
+    public ResponseEntity<ApiResponse<java.util.List<UserApiConfigInternalResponse>>> listAll(
+            @RequestHeader("Authorization") String authorizationHeader) {
+        Long userId = validateAndExtractUserId(authorizationHeader);
+        var configs = apiConfigService.listAllForInternal(userId);
+        log.info("internal api config list-all, userId={} count={}", userId, configs.size());
+        return ResponseEntity.ok(ApiResponse.ok(configs));
+    }
+
     private Long validateAndExtractUserId(String authorizationHeader) {
         if (authorizationHeader == null || authorizationHeader.isBlank()) {
             throw new UnauthorizedException("Missing Authorization header");

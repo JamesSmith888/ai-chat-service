@@ -7,6 +7,7 @@ import org.jim.aichatservice.marketplace.MarketplaceInstallRepository;
 import org.jim.aichatservice.marketplace.MarketplaceItemRepository;
 import org.jim.aichatservice.skills.dto.*;
 import org.jim.aichatservice.user.User;
+import org.jim.aichatservice.user.UserRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,6 +27,7 @@ public class UserSkillService {
     private final UserSkillFileRepository fileRepository;
     private final MarketplaceItemRepository marketplaceItemRepository;
     private final MarketplaceInstallRepository marketplaceInstallRepository;
+    private final UserRepository userRepository;
 
     // ── Public API ────────────────────────────────────────────────────────────
 
@@ -213,6 +215,43 @@ public class UserSkillService {
                 log.debug("Skill activation recorded, userId={} name={}", userId, skillName);
             }
         });
+    }
+
+    /**
+     * Create a skill on behalf of the Python Agent (internal JWT auth).
+     * Resolves the User entity from userId internally.
+     */
+    @Transactional(timeout = 30)
+    public UserSkillResponse createInternal(Long userId, UserSkillCreateRequest request) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new BadRequestException("User not found"));
+        return create(user, request);
+    }
+
+    /**
+     * Update a skill on behalf of the Python Agent (internal JWT auth).
+     *
+     * <p>Resolves the skill by {@code (userId, name)} so the Agent does not
+     * need to know the opaque UUID.  Only description and body are updatable
+     * via this path (no files, license, metadata etc.).</p>
+     */
+    @Transactional(timeout = 30)
+    public UserSkillResponse updateInternalByName(Long userId, UserSkillInternalUpdateRequest request) {
+        UserSkill skill = repository.findByUserIdAndName(userId, request.name())
+                .orElseThrow(() -> new BadRequestException("Skill not found: " + request.name()));
+        if (request.description() != null && !request.description().isBlank()) {
+            skill.setDescription(request.description());
+        }
+        if (request.body() != null) {
+            skill.setBody(request.body());
+        }
+        skill.setUpdatedAt(Instant.now());
+        skill = repository.save(skill);
+
+        List<SkillFileResponse> fileResponses = toFileResponses(
+                fileRepository.findAllBySkillIdOrderByFilenameAsc(skill.getId()));
+        log.info("User skill updated (internal), userId={} name={}", userId, request.name());
+        return toResponse(skill, fileResponses);
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
