@@ -128,7 +128,26 @@ if ! $SKIP_PACKAGE; then
   # appuser 是 --no-create-home 系统账户，passwd 中的 HOME=/home/appuser 不存在，
   # mvnw 启动时会试图创建 ~/.m2 → Permission denied。把 HOME 覆盖到 APP_DIR，
   # 让 .m2 / .gradle 缓存落在已 chown 给 appuser 的仓库目录内（不污染 / 不要 root）。
-  sudo -u "$APP_USER" env HOME="$APP_DIR" ./mvnw -q -DskipTests package \
+  #
+  # 另：sudo 默认 env_reset，PATH 和 JAVA_HOME 都会被清掉。mvnw 必须能找到 java，
+  # 因此显式探测当前 root 会话里的 JAVA_HOME（或从 'java' 可执行文件反推），并
+  # 一同透传给 appuser；探测失败则 die，避免后续报 "JAVA_HOME ... not defined"。
+  if [[ -z "${JAVA_HOME:-}" ]]; then
+    JAVA_BIN=$(command -v java || true)
+    if [[ -z "$JAVA_BIN" ]]; then
+      die "未找到 java，且 JAVA_HOME 未设置；请先安装 JDK 或 export JAVA_HOME"
+    fi
+    # readlink -f 解析所有 symlink（/usr/bin/java -> /etc/alternatives/java -> 真实 jdk）
+    JAVA_REAL=$(readlink -f "$JAVA_BIN")
+    JAVA_HOME=$(dirname "$(dirname "$JAVA_REAL")")
+  fi
+  [[ -x "$JAVA_HOME/bin/java" ]] || die "推断出的 JAVA_HOME=$JAVA_HOME 无效（缺 bin/java）"
+  log "使用 JAVA_HOME=$JAVA_HOME"
+  sudo -u "$APP_USER" env \
+      HOME="$APP_DIR" \
+      JAVA_HOME="$JAVA_HOME" \
+      PATH="$JAVA_HOME/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+      ./mvnw -q -DskipTests package \
     || die "Maven 打包失败"
   popd >/dev/null
 fi
