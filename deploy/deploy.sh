@@ -6,16 +6,20 @@
 # 满足 AGENTS.md 核心约束 #12：java -jar + JAVA_TOOL_OPTIONS + systemd
 # Restart=always + cgroup MemoryMax 三件套。
 #
-# 用法（首次部署，root 或具备 sudo）：
-#   1. 把仓库 clone 到 /opt/ai-chat-service（或修改下方 APP_DIR）
-#   2. cp /opt/ai-chat-service/deploy/ai-chat-service.env.example \
+# 用法（首次部署，root 直接执行；本环境仓库位于 /root/ai-chat-service）：
+#   1. 把仓库 clone 到 /root/ai-chat-service（或通过环境变量覆盖 APP_DIR）
+#   2. cp /root/ai-chat-service/deploy/ai-chat-service.env.example \
 #         /etc/ai-chat-service.env
 #      并填入真实 DB / JWT / API key（chmod 600 自动设置）
-#   3. sudo bash /opt/ai-chat-service/deploy/deploy.sh
+#   3. bash /root/ai-chat-service/deploy/deploy.sh
 #
 # 后续升级：
-#   cd /opt/ai-chat-service && git pull
-#   sudo bash deploy/deploy.sh --no-user --no-unit   # 仅重新打包+重启
+#   cd /root/ai-chat-service && git pull
+#   bash deploy/deploy.sh --no-user --no-unit   # 仅重新打包+重启
+#
+# 注意：仓库放在 /root 下时，appuser 默认无法进入 /root（700）。脚本会自动
+# 给 /root 加 o+x（仅"可进入"，不可 ls），并把 APP_DIR 属主改为 APP_USER。
+# 若不接受这一改动，请把仓库迁到 /opt 并通过 APP_DIR 环境变量覆盖。
 #
 # 退出码：非 0 即失败；脚本采用 set -euo pipefail，任何错误立刻中止。
 # ─────────────────────────────────────────────────────────────────────────────
@@ -23,7 +27,7 @@ set -euo pipefail
 
 # ── 可调参数（脚本顶部集中维护） ───────────────────────────────────────────
 APP_NAME="ai-chat-service"
-APP_DIR="${APP_DIR:-/opt/ai-chat-service}"
+APP_DIR="${APP_DIR:-/root/ai-chat-service}"
 APP_USER="${APP_USER:-appuser}"
 LOG_DIR="${LOG_DIR:-/var/log/${APP_NAME}}"
 ENV_FILE="${ENV_FILE:-/etc/${APP_NAME}.env}"
@@ -77,6 +81,20 @@ log "准备日志目录 $LOG_DIR"
 mkdir -p "$LOG_DIR"
 chown "$APP_USER:$APP_USER" "$LOG_DIR"
 chmod 750 "$LOG_DIR"
+
+# ── 2.5 APP_DIR 可达性（appuser 需进入并读取打包源码） ─────────────────────
+# 若 APP_DIR 在 /root 下，/root 默认 700 阻止 appuser chdir。给 /root 加 o+x
+# 仅赋予"可穿越"权限（不可 ls 其内容），保留隐私的同时让子进程能进 APP_DIR。
+APP_DIR_PARENT="$(dirname "$APP_DIR")"
+if [[ "$APP_DIR_PARENT" == "/root" ]]; then
+  current_mode=$(stat -c '%a' /root)
+  if [[ "${current_mode: -1}" -lt 1 ]]; then
+    log "为 /root 追加 o+x（仅可穿越，不可 ls），让 $APP_USER 能进入 $APP_DIR"
+    chmod o+x /root
+  fi
+fi
+log "调整 $APP_DIR 属主为 $APP_USER（递归）"
+chown -R "$APP_USER:$APP_USER" "$APP_DIR"
 
 # ── 3. 环境变量文件（包含敏感凭据，强制 600） ──────────────────────────────
 if [[ ! -f "$ENV_FILE" ]]; then
