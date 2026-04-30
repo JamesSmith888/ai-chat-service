@@ -4,6 +4,7 @@ import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
 import org.jim.aichatservice.common.exception.BadRequestException;
 import org.jim.aichatservice.common.exception.UnauthorizedException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -52,6 +53,26 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleConstraintViolation(ConstraintViolationException ex) {
         log.warn("Constraint violation, errors={}", ex.getMessage());
         return ResponseEntity.badRequest().body(ApiResponse.error(ex.getMessage()));
+    }
+
+    /**
+     * Catch-all for {@link DataIntegrityViolationException} that escaped a
+     * service-layer try/catch (e.g. a unique-constraint race on a path the
+     * service layer did not anticipate).  Returning HTTP 409 here ensures
+     * the client receives a structured, retry-friendly status code instead
+     * of an opaque 500.  Service-layer code that knows the column semantics
+     * SHOULD still catch the exception locally and rethrow as
+     * {@link BadRequestException} so the user sees a precise message; this
+     * handler is only the last-line-of-defence.
+     */
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ApiResponse<Void>> handleDataIntegrity(DataIntegrityViolationException ex) {
+        String detail = (ex.getMostSpecificCause() != null
+                ? ex.getMostSpecificCause().getMessage()
+                : ex.getMessage());
+        log.warn("Data integrity violation surfaced to handler, detail={}", detail);
+        return ResponseEntity.status(409)
+                .body(ApiResponse.error("Conflicting state — the resource already exists or violates a constraint."));
     }
 
     @ExceptionHandler(Exception.class)
