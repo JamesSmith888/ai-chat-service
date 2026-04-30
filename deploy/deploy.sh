@@ -121,6 +121,20 @@ chown root:"$APP_USER" "$ENV_FILE"
 chmod 640 "$ENV_FILE"
 log "环境变量文件权限已固化为 root:$APP_USER 640"
 
+# ── 3.5 探测 JAVA_HOME（打包阶段需透传给 sudo；systemd unit ExecStart 也要用） ─
+# 必须放在打包之前 + systemd unit 写入之前；--no-package 路径也走这里。
+if [[ -z "${JAVA_HOME:-}" ]]; then
+  JAVA_BIN=$(command -v java || true)
+  if [[ -z "$JAVA_BIN" ]]; then
+    die "未找到 java，且 JAVA_HOME 未设置；请先安装 JDK 或 export JAVA_HOME"
+  fi
+  # readlink -f 解析所有 symlink（/usr/bin/java -> /etc/alternatives/java -> 真实 jdk）
+  JAVA_REAL=$(readlink -f "$JAVA_BIN")
+  JAVA_HOME=$(dirname "$(dirname "$JAVA_REAL")")
+fi
+[[ -x "$JAVA_HOME/bin/java" ]] || die "推断出的 JAVA_HOME=$JAVA_HOME 无效（缺 bin/java）"
+log "使用 JAVA_HOME=$JAVA_HOME"
+
 # ── 4. 打包（除非 --no-package） ───────────────────────────────────────────
 if ! $SKIP_PACKAGE; then
   log "打包 jar（./mvnw -q -DskipTests package）"
@@ -129,20 +143,7 @@ if ! $SKIP_PACKAGE; then
   # mvnw 启动时会试图创建 ~/.m2 → Permission denied。把 HOME 覆盖到 APP_DIR，
   # 让 .m2 / .gradle 缓存落在已 chown 给 appuser 的仓库目录内（不污染 / 不要 root）。
   #
-  # 另：sudo 默认 env_reset，PATH 和 JAVA_HOME 都会被清掉。mvnw 必须能找到 java，
-  # 因此显式探测当前 root 会话里的 JAVA_HOME（或从 'java' 可执行文件反推），并
-  # 一同透传给 appuser；探测失败则 die，避免后续报 "JAVA_HOME ... not defined"。
-  if [[ -z "${JAVA_HOME:-}" ]]; then
-    JAVA_BIN=$(command -v java || true)
-    if [[ -z "$JAVA_BIN" ]]; then
-      die "未找到 java，且 JAVA_HOME 未设置；请先安装 JDK 或 export JAVA_HOME"
-    fi
-    # readlink -f 解析所有 symlink（/usr/bin/java -> /etc/alternatives/java -> 真实 jdk）
-    JAVA_REAL=$(readlink -f "$JAVA_BIN")
-    JAVA_HOME=$(dirname "$(dirname "$JAVA_REAL")")
-  fi
-  [[ -x "$JAVA_HOME/bin/java" ]] || die "推断出的 JAVA_HOME=$JAVA_HOME 无效（缺 bin/java）"
-  log "使用 JAVA_HOME=$JAVA_HOME"
+  # 另：sudo 默认 env_reset，PATH 和 JAVA_HOME 都会被清掉，必须显式透传。
   sudo -u "$APP_USER" env \
       HOME="$APP_DIR" \
       JAVA_HOME="$JAVA_HOME" \
@@ -189,7 +190,9 @@ WorkingDirectory=${APP_DIR}
 EnvironmentFile=${ENV_FILE}
 
 # JAVA_TOOL_OPTIONS 在 ENV_FILE 中提供完整 JVM flag；这里仅锁定 jar 路径
-ExecStart=/usr/bin/java -jar ${JAR_PATH}
+# 用脚本探测出的 JAVA_HOME/bin/java 而非 /usr/bin/java —— Amazon Corretto 等
+# tarball 安装的 JDK 没有 /usr/bin/java 软链，硬编码会导致 status=203/EXEC。
+ExecStart=${JAVA_HOME}/bin/java -jar ${JAR_PATH}
 
 # 守护：被杀立即拉起
 Restart=always
