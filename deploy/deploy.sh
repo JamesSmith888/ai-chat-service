@@ -160,6 +160,15 @@ JAR_PATH=$(ls -1t $JAR_GLOB 2>/dev/null | head -1 || true)
 log "目标 jar: $JAR_PATH"
 
 # ── 5. systemd unit ───────────────────────────────────────────────────────
+# 当 APP_DIR 在 /root 下时 ProtectHome=true 会让 /root 对 unit 不可见，systemd
+# 无法 chdir 到 WorkingDirectory（status=200/CHDIR）。仅当 APP_DIR 不在 /root
+# 也不在 /home 下时才启用 ProtectHome。
+if [[ "$APP_DIR" == /root/* || "$APP_DIR" == /home/* ]]; then
+  PROTECT_HOME_LINE="# ProtectHome 已禁用：APP_DIR ($APP_DIR) 位于 /root 或 /home 下"
+else
+  PROTECT_HOME_LINE="ProtectHome=true"
+fi
+
 if ! $SKIP_UNIT; then
   log "写入 systemd unit: $UNIT_FILE"
   cat > "$UNIT_FILE" <<EOF
@@ -168,6 +177,9 @@ Description=${APP_NAME} (Spring Boot)
 Documentation=file://${APP_DIR}/AGENTS.md
 After=network-online.target
 Wants=network-online.target
+# StartLimit* 必须在 [Unit]（systemd ≥ 230 起才挪到 [Service] 也兼容；放 [Unit] 最稳）
+StartLimitIntervalSec=120
+StartLimitBurst=5
 
 [Service]
 Type=simple
@@ -182,8 +194,6 @@ ExecStart=/usr/bin/java -jar ${JAR_PATH}
 # 守护：被杀立即拉起
 Restart=always
 RestartSec=10s
-StartLimitIntervalSec=120
-StartLimitBurst=5
 
 # cgroup 内存 — 必须 < 物理内存，让 OOM-Killer 命中本进程而非 sshd/postgres
 MemoryHigh=${CGROUP_MEMORY_HIGH}
@@ -194,7 +204,7 @@ LimitNOFILE=65536
 # 安全沙盒（不影响功能，开启免费收益）
 NoNewPrivileges=true
 ProtectSystem=full
-ProtectHome=true
+${PROTECT_HOME_LINE}
 PrivateTmp=true
 ReadWritePaths=${LOG_DIR}
 
