@@ -76,6 +76,19 @@ else
   log "用户 $APP_USER 已存在，跳过"
 fi
 
+# ── 1.5 确保 APP_USER 拥有可写的 HOME ─────────────────────────────────────
+# useradd --no-create-home 时 /etc/passwd HOME 字段（如 /home/appuser）不存在，
+# 任何使用 'sudo -H' 或忽略外部 HOME env 的工具（mvnw / gradle wrapper / npm /
+# pip 等）都会 mkdir ~/.cache 失败。这里幂等创建该目录并 chown，作为 env
+# HOME=APP_DIR 之外的兜底防线（无副作用：目录存在则直接 noop）。
+APP_USER_HOME=$(getent passwd "$APP_USER" | awk -F: '{print $6}')
+if [[ -n "$APP_USER_HOME" && ! -d "$APP_USER_HOME" ]]; then
+  log "创建 $APP_USER 的 HOME 目录 $APP_USER_HOME"
+  mkdir -p "$APP_USER_HOME"
+  chown "$APP_USER:$APP_USER" "$APP_USER_HOME"
+  chmod 750 "$APP_USER_HOME"
+fi
+
 # ── 2. 日志目录 ────────────────────────────────────────────────────────────
 log "准备日志目录 $LOG_DIR"
 mkdir -p "$LOG_DIR"
