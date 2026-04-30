@@ -127,11 +127,30 @@
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
                 <configuration>
-                    <!-- Explicit heap limits prevent the OS OOM-killer from
-                         terminating the process when the JVM ergonomic defaults
-                         allocate too much (or too little) memory.  512m is
-                         generous for this service; adjust for the deployment target. -->
-                    <jvmArguments>-Xmx512m -Xms256m</jvmArguments>
+                    <!--
+                        Intentionally NOT setting <jvmArguments>.
+
+                        spring-boot-maven-plugin treats <jvmArguments> as a
+                        fork-only option: setting it forces the plugin to spawn
+                        a SECOND JVM (the Boot application) on top of the
+                        Maven JVM that hosts the plugin itself.  In a memory-
+                        constrained host (e.g. a small public test box), the
+                        Maven parent JVM keeps its default ergonomic -Xmx
+                        (~1/4 of physical RAM) AND the forked child JVM keeps
+                        whatever -Xmx is provided here, so the combined RSS
+                        roughly doubles.  A real-world incident on 2026-04-29
+                        was caused by adding <jvmArguments>-Xmx512m -Xms256m
+                        here for "OOM protection" — the new fork-mode footprint
+                        crept past the host limit over ~9 h and the Linux
+                        OOM-killer SIGKILL'd the process (exit 137).
+
+                        `mvn spring-boot:run` is a developer convenience only.
+                        Production and shared test environments MUST run the
+                        packaged jar via `java -jar` with JAVA_TOOL_OPTIONS
+                        (or container resource limits / systemd MemoryMax) for
+                        deterministic memory behaviour.  See AGENTS.md
+                        «环境变量» and docs/CODING_STANDARDS.md «JVM 堆».
+                    -->
                     <excludes>
                         <exclude>
                             <groupId>org.projectlombok</groupId>

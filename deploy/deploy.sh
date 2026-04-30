@@ -1,0 +1,176 @@
+#!/usr/bin/env bash
+# ─────────────────────────────────────────────────────────────────────────────
+# ai-chat-service 一键部署脚本（Alibaba Cloud Linux 3 / RHEL 系兼容）
+#
+# 适用场景：2 vCPU / 1.9 GB RAM 的小型公网测试机或同等规模生产机。
+# 满足 AGENTS.md 核心约束 #12：java -jar + JAVA_TOOL_OPTIONS + systemd
+# Restart=always + cgroup MemoryMax 三件套。
+#
+# 用法（首次部署，root 或具备 sudo）：
+#   1. 把仓库 clone 到 /opt/ai-chat-service（或修改下方 APP_DIR）
+#   2. cp /opt/ai-chat-service/deploy/ai-chat-service.env.example \
+#         /etc/ai-chat-service.env
+#      并填入真实 DB / JWT / API key（chmod 600 自动设置）
+#   3. sudo bash /opt/ai-chat-service/deploy/deploy.sh
+#
+# 后续升级：
+#   cd /opt/ai-chat-service && git pull
+#   sudo bash deploy/deploy.sh --no-user --no-unit   # 仅重新打包+重启
+#
+# 退出码：非 0 即失败；脚本采用 set -euo pipefail，任何错误立刻中止。
+# ─────────────────────────────────────────────────────────────────────────────
+set -euo pipefail
+
+# ── 可调参数（脚本顶部集中维护） ───────────────────────────────────────────
+APP_NAME="ai-chat-service"
+APP_DIR="${APP_DIR:-/opt/ai-chat-service}"
+APP_USER="${APP_USER:-appuser}"
+LOG_DIR="${LOG_DIR:-/var/log/${APP_NAME}}"
+ENV_FILE="${ENV_FILE:-/etc/${APP_NAME}.env}"
+UNIT_FILE="/etc/systemd/system/${APP_NAME}.service"
+JAR_GLOB="${APP_DIR}/target/${APP_NAME}-*.jar"
+
+# 容量上限（Alibaba Cloud Linux 3 / 2C1.9G 实测合理值）
+JVM_XMX="512m"
+JVM_XMS="256m"
+JVM_METASPACE_MAX="192m"
+CGROUP_MEMORY_HIGH="800M"      # 软告警，到达后内核优先回收本进程
+CGROUP_MEMORY_MAX="950M"        # 硬上限；仍 < 物理 1.9GB 一半，OS 不会卡死
+
+# 命令行选项
+SKIP_USER=false
+SKIP_UNIT=false
+SKIP_PACKAGE=false
+for arg in "$@"; do
+  case "$arg" in
+    --no-user)    SKIP_USER=true ;;
+    --no-unit)    SKIP_UNIT=true ;;
+    --no-package) SKIP_PACKAGE=true ;;
+    -h|--help)
+      grep -E '^# ' "$0" | sed 's/^# \{0,1\}//'
+      exit 0 ;;
+    *) echo "[deploy] unknown arg: $arg"; exit 2 ;;
+  esac
+done
+
+log() { echo -e "\033[1;32m[deploy]\033[0m $*"; }
+warn() { echo -e "\033[1;33m[deploy]\033[0m $*" >&2; }
+die() { echo -e "\033[1;31m[deploy]\033[0m $*" >&2; exit 1; }
+
+# ── 0. 前置检查 ───────────────────────────────────────────────────────────
+[[ $EUID -eq 0 ]] || die "请用 root 或 sudo 运行（需创建用户、写 systemd unit）"
+[[ -d "$APP_DIR" ]] || die "APP_DIR=$APP_DIR 不存在；先 git clone 到该路径"
+[[ -x "$APP_DIR/mvnw" ]] || die "$APP_DIR/mvnw 不可执行"
+command -v java >/dev/null 2>&1 || die "未安装 java；请先 'dnf install -y java-21-openjdk-headless'"
+command -v systemctl >/dev/null 2>&1 || die "无 systemd；本脚本依赖 systemd"
+
+# ── 1. 创建系统用户（无登录 shell，无 home，专跑应用） ─────────────────────
+if ! $SKIP_USER && ! id -u "$APP_USER" >/dev/null 2>&1; then
+  log "创建系统用户 $APP_USER"
+  useradd --system --no-create-home --shell /sbin/nologin "$APP_USER"
+else
+  log "用户 $APP_USER 已存在，跳过"
+fi
+
+# ── 2. 日志目录 ────────────────────────────────────────────────────────────
+log "准备日志目录 $LOG_DIR"
+mkdir -p "$LOG_DIR"
+chown "$APP_USER:$APP_USER" "$LOG_DIR"
+chmod 750 "$LOG_DIR"
+
+# ── 3. 环境变量文件（包含敏感凭据，强制 600） ──────────────────────────────
+if [[ ! -f "$ENV_FILE" ]]; then
+  die "缺少 $ENV_FILE
+        请先复制范本并填入真实凭据：
+          sudo cp $APP_DIR/deploy/ai-chat-service.env.example $ENV_FILE
+          sudo chmod 600 $ENV_FILE
+          sudo \${EDITOR:-vi} $ENV_FILE"
+fi
+chown root:"$APP_USER" "$ENV_FILE"
+chmod 640 "$ENV_FILE"
+log "环境变量文件权限已固化为 root:$APP_USER 640"
+
+# ── 4. 打包（除非 --no-package） ───────────────────────────────────────────
+if ! $SKIP_PACKAGE; then
+  log "打包 jar（./mvnw -q -DskipTests package）"
+  pushd "$APP_DIR" >/dev/null
+  sudo -u "$APP_USER" -H ./mvnw -q -DskipTests package \
+    || die "Maven 打包失败"
+  popd >/dev/null
+fi
+
+# 打包产物所有权 → APP_USER（systemd 以该用户运行 java -jar）
+chown -R "$APP_USER:$APP_USER" "$APP_DIR/target"
+
+JAR_PATH=$(ls -1t $JAR_GLOB 2>/dev/null | head -1 || true)
+[[ -n "$JAR_PATH" && -f "$JAR_PATH" ]] || die "找不到 jar：$JAR_GLOB"
+log "目标 jar: $JAR_PATH"
+
+# ── 5. systemd unit ───────────────────────────────────────────────────────
+if ! $SKIP_UNIT; then
+  log "写入 systemd unit: $UNIT_FILE"
+  cat > "$UNIT_FILE" <<EOF
+[Unit]
+Description=${APP_NAME} (Spring Boot)
+Documentation=file://${APP_DIR}/AGENTS.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=${APP_USER}
+Group=${APP_USER}
+WorkingDirectory=${APP_DIR}
+EnvironmentFile=${ENV_FILE}
+
+# JAVA_TOOL_OPTIONS 在 ENV_FILE 中提供完整 JVM flag；这里仅锁定 jar 路径
+ExecStart=/usr/bin/java -jar ${JAR_PATH}
+
+# 守护：被杀立即拉起
+Restart=always
+RestartSec=10s
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+# cgroup 内存 — 必须 < 物理内存，让 OOM-Killer 命中本进程而非 sshd/postgres
+MemoryHigh=${CGROUP_MEMORY_HIGH}
+MemoryMax=${CGROUP_MEMORY_MAX}
+TasksMax=512
+LimitNOFILE=65536
+
+# 安全沙盒（不影响功能，开启免费收益）
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=${LOG_DIR}
+
+# 日志走 journald（journalctl -u ${APP_NAME} -f 实时查看）
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=${APP_NAME}
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+  systemctl daemon-reload
+fi
+
+# ── 6. 启用并启动 ─────────────────────────────────────────────────────────
+log "enable + restart ${APP_NAME}"
+systemctl enable "${APP_NAME}.service" >/dev/null
+systemctl restart "${APP_NAME}.service"
+
+sleep 3
+if systemctl is-active --quiet "${APP_NAME}.service"; then
+  log "✅ ${APP_NAME} 已启动"
+  systemctl --no-pager status "${APP_NAME}.service" | head -15
+  echo
+  log "实时日志：journalctl -u ${APP_NAME} -f"
+  log "RSS 观察：pmap -x \$(systemctl show -p MainPID --value ${APP_NAME}) | tail -1"
+else
+  warn "❌ 启动失败，最近 50 行日志："
+  journalctl -u "${APP_NAME}.service" -n 50 --no-pager
+  exit 1
+fi

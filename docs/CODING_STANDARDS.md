@@ -204,7 +204,21 @@ FTS 使用 `simple` 配置（不依赖外部扩展），对 CJK 字符按单字�
 
 `quota/AnonymousQuotaCleanupScheduler` 每日 02:30 UTC 执行，删除创建时间超过 TTL_DAYS（90 天）的匿名配额记录。`AnonymousQuotaRepository.deleteOlderThan(Instant cutoff)` 使用 `@Modifying @Query("DELETE FROM anonymous_quotas WHERE created_at < :cutoff")` 原子批量删除。调度任务有 60s 事务超时保护，异常静默吞噬（不影响服务正常运行）。`@EnableScheduling` 已在主 Application 类启用。
 
-## JVM 堆大小限制
+## JVM 堆大小限制 / 部署模式
 
-`pom.xml` 的 `spring-boot-maven-plugin` 配置 `<jvmArguments>-Xmx512m -Xms256m</jvmArguments>` 用于 `mvn spring-boot:run`；生产环境通过 `JAVA_TOOL_OPTIONS=-Xmx512m -Xms256m` 环境变量控制（见 `.env.example`）。禁止在无堆上限的情况下部署——JVM ergonomic 默认值可能分配不足导致 OOM。
+**红线**：`mvn spring-boot:run` **仅供本地开发**，禁止在公网测试环境或生产环境使用。生产/测试必须用 `java -jar target/ai-chat-service-*.jar` 启动 + 进程守护（systemd / docker），并通过 `JAVA_TOOL_OPTIONS` 控制堆上限。
+
+**`mvn spring-boot:run` 的 fork-mode 陷阱**：spring-boot-maven-plugin 把 `<jvmArguments>` 视为 fork-only 参数——一旦设置，会强制 spawn 一个**子 JVM** 运行 Boot 应用，而 Maven **父 JVM 仍以默认 ergonomic `-Xmx`（≈ 物理内存 1/4）常驻**。在小型公网测试机上整体 RSS 约为父+子之和（~800MB+），可在数小时内被 cgroup / Linux OOM-Killer SIGKILL（exit 137，无 hprof）。**生产事故**：2026-04-29 在 `pom.xml` 加入 `<jvmArguments>-Xmx512m -Xms256m</jvmArguments>` 后部署，9 小时后被 OOM-Killer 杀掉。修复：`pom.xml` 的 `spring-boot-maven-plugin` 不再设置 `<jvmArguments>`；防 OOM 完全由部署侧承担。
+
+**生产 / 公网测试环境部署清单（必须三件套）**：
+
+1. **构建 jar**：`./mvnw -DskipTests package` → `target/ai-chat-service-*.jar`
+2. **`java -jar` 启动**，必须包含以下 JVM 参数（推荐通过 `JAVA_TOOL_OPTIONS` 注入）：
+   - `-Xmx512m -Xms256m`：堆上限与初始堆。
+   - `-XX:MaxMetaspaceSize=256m`：防 metaspace 缓慢膨胀。
+   - `-XX:+ExitOnOutOfMemoryError`：JVM 内 OOM 立刻退出（配合守护拉起）。
+   - `-XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/var/log/ai-chat-service/`：留 hprof 供事后分析。
+3. **进程守护 + cgroup 内存限制**：systemd 单元配 `Restart=always` `RestartSec=10` `MemoryMax=900M`（小于主机物理内存留 buffer）；或 docker 用 `--memory=900m --restart=always`。`MemoryMax` 必须**小于**主机物理内存——这样 OOM 命中本进程而非殃及 PostgreSQL/sshd 等同主机服务。
+
+`.env.example` 中的 `JAVA_TOOL_OPTIONS` 注释示例同步保持上述参数。
 

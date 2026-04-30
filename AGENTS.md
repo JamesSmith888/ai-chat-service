@@ -35,6 +35,8 @@
 
 ## 快速启动
 
+**本地开发**（仅供个人机；in-process 模式，单 JVM）：
+
 ```bash
 ./mvnw spring-boot:run           # 启动（需要本地 PostgreSQL 或 Docker）
 ./mvnw test                      # 所有测试
@@ -42,6 +44,17 @@
 ./mvnw test -Dgroups=integration # 仅集成测试（需要 Docker）
 ./mvnw package -DskipTests       # 构建 JAR
 ```
+
+**生产 / 公网测试环境**（必须 `java -jar` + 进程守护 + cgroup 内存限制三件套）：
+
+```bash
+./mvnw -DskipTests package
+JAVA_TOOL_OPTIONS="-Xmx512m -Xms256m -XX:MaxMetaspaceSize=256m -XX:+ExitOnOutOfMemoryError -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/var/log/ai-chat-service/" \
+  java -jar target/ai-chat-service-*.jar
+# 配 systemd Restart=always + MemoryMax=900M（小于主机物理内存留 buffer）
+```
+
+**禁止**在公网测试或生产用 `mvn spring-boot:run`——一旦 `pom.xml` 出现 `<jvmArguments>`（出于任何"防 OOM"目的），plugin 会强制 fork 出子 JVM，Maven 父 JVM 仍以默认 ergonomic `-Xmx` 常驻，整体 RSS 翻倍后被 OOM-Killer SIGKILL（exit 137）。详见核心约束 #12 与 [docs/CODING_STANDARDS.md](docs/CODING_STANDARDS.md#jvm-堆大小限制--部署模式)。
 
 ---
 
@@ -57,7 +70,7 @@
 | `JWT_REFRESH_EXPIRY_DAYS` | 否 | 刷新令牌有效期（天），默认 180。滑动窗口模式：每次续签发新 token，活跃用户永不过期；仅修改密码时强制全设备重新登录 |
 | `INTERNAL_JWT_SECRET` | 是 | 与 ai-chat-agent 内部通信的共享密钥（≥ 32 字节 UTF-8） |
 | `API_KEY_ENCRYPTION_SECRET` | 是 | AES-256-GCM 加密密钥（Base64 32 字节） |
-| `JAVA_TOOL_OPTIONS` | 否 | 推荐 `-Xmx512m -Xms256m`，限定 JVM 堆上限防 OOM |
+| `JAVA_TOOL_OPTIONS` | 否（生产/公网测试**强制**） | 仅 `java -jar` 启动时生效。推荐 `-Xmx512m -Xms256m -XX:MaxMetaspaceSize=256m -XX:+ExitOnOutOfMemoryError -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/var/log/ai-chat-service/`。`mvn spring-boot:run` 不读此变量；本地开发不需要。详见核心约束 #12 |
 
 所有环境变量通过 `.env` 文件加载，`.env` 不提交版本控制，提交 `.env.example`。
 
@@ -65,7 +78,7 @@
 
 ## 核心约束（必须遵守）
 
-> 这 10 条是不可妥协的工程红线与跨服务契约。所有详细技术规范见 `docs/` 文档。
+> 这 12 条是不可妥协的工程红线与跨服务契约。所有详细技术规范见 `docs/` 文档。
 
 1. **Schema 变更必须走 Flyway**：JPA 只做 `validate`（已从 `update` 迁移完成）。Flyway 已启用（`flyway.enabled=true`），`baseline-on-migrate=true` + `baseline-version=21`：存量非空 DB 在首次启动时自动基线化并仅执行 V22+；新空 DB 顺序执行 V1→最新版。
 2. **默认 POST**：PUT/DELETE/PATCH/`@RequestParam` 均不使用；所有请求参数封装为 Request 对象，所有响应封装为 `ApiResponse<T>`。
@@ -78,6 +91,7 @@
 9. **并发写操作使用原子查询**：计数器递增、评分写操作必须使用 `@Modifying` 原生 `UPDATE ... SET count = count + 1` 或 `INSERT ... ON CONFLICT DO UPDATE`；禁止 read-modify-write 模式。详见 [docs/CODING_STANDARDS.md](docs/CODING_STANDARDS.md#并发写操作使用原子查询)。
 10. **`MemoryService.batchRetrieve` 必须使用专用线程池** `memoryQueryExecutor`（8 线程固定池），**禁止** `ForkJoinPool.commonPool()`——后者在 JDBC 阻塞时无界扩展线程池，导致 OOM-Killer。详见 [docs/CODING_STANDARDS.md](docs/CODING_STANDARDS.md#专用线程池oom-防护)。
 11. **Marketplace install / uninstall 必须对所有 `itemType` 对称**：`install()` 给 SKILL / MCP 都创建用户域记录（`user_skills` / `mcp_server_configs`）；`uninstall()` **必须**调用对应域服务的 `deleteByNameIfExists(user, name)` 反向清理。MCP 历史漏掉这一步，导致用户卸载后 `mcp_server_configs` 留下孤儿行、再次 install 时撞 `(user_id, name)` 唯一约束抛 "MCP server name already exists"。任何新增 `itemType`（如 `AGENT`/`PROMPT`）必须同时在两个分支挂上对应的 `deleteByNameIfExists`；该方法必须用 `findByUserIdAndName` + 存在则 `delete` 的幂等模式（与并发 uninstall 安全），并在 `*Repository` 暴露 `findByUserIdAndName(Long, String)`。
+12. **`pom.xml` 的 `spring-boot-maven-plugin` 禁止设置 `<jvmArguments>`**：该参数会让 plugin 强制走 fork 模式（spawn 子 JVM 才能注入 JVM flags），结果 Maven **父 JVM 仍以默认 ergonomic `-Xmx`（≈ 物理内存 1/4）**常驻、Boot **子 JVM** 又叠加配置的 `-Xmx`，整体 RSS 翻倍。在小型公网测试机上数小时即被 cgroup / Linux OOM-Killer SIGKILL（exit 137，无 hprof）。**生产事故**：2026-04-29 commit `7149ca3` 在 `pom.xml` 加入 `<jvmArguments>-Xmx512m -Xms256m</jvmArguments>` 后部署到公网测试环境，9 h 13 min 后被 OOM-Killer 杀掉。**红线**：① `pom.xml` 永远不放 `<jvmArguments>`；② `mvn spring-boot:run` 仅供个人本地开发；③ 公网测试 / 生产环境**必须** `java -jar` + `JAVA_TOOL_OPTIONS` + 进程守护 + cgroup `MemoryMax`（systemd `MemoryMax=900M` 或 docker `--memory=900m`，**必须**小于主机物理内存留 buffer，让 OOM-Killer 命中本进程而非殃及 PostgreSQL/sshd）；④ JVM flag 必须含 `-XX:MaxMetaspaceSize=256m`（防 metaspace 缓慢膨胀）+ `-XX:+ExitOnOutOfMemoryError`（JVM 内 OOM 立刻退出让守护拉起）+ `-XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=...`（留 hprof 可分析）。详见 [docs/CODING_STANDARDS.md](docs/CODING_STANDARDS.md#jvm-堆大小限制--部署模式)。
 
 ---
 

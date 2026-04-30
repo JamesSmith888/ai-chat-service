@@ -19,6 +19,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.util.regex.Pattern;
 
 @Slf4j
 @Component
@@ -26,6 +27,22 @@ import java.io.IOException;
 public class JwtFilter extends OncePerRequestFilter {
 
     private static final String BEARER_PREFIX = "Bearer ";
+
+    /**
+     * Internal-service path matcher.  Any URI under
+     * {@code /api/v1/<module>/internal/} is treated as a service-to-service
+     * route whose authentication is handled by the controller layer (it
+     * validates the {@code internalKey} JWT itself via
+     * {@code TokenService#validateAndExtractUserId}).  We intentionally use a
+     * regex rather than an enumerated prefix list so that newly-added internal
+     * controllers cannot silently slip past this filter when a developer
+     * forgets to extend the list \u2014 a defense-in-depth posture against the
+     * historical bug where {@code /api/v1/<new-module>/internal/} routes were
+     * accidentally exposed to user JWT validation (or worse, accepted any
+     * Bearer token).
+     */
+    private static final Pattern INTERNAL_PATH_PATTERN =
+            Pattern.compile("^/api/v1/[^/]+/internal(?:/.*)?$");
 
     private final ObjectMapper objectMapper;
     private final TokenService tokenService;
@@ -36,14 +53,7 @@ public class JwtFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String uri = request.getRequestURI();
-        return uri.startsWith("/api/v1/mcp/internal/")
-                || uri.startsWith("/api/v1/skills/internal/")
-                || uri.startsWith("/api/v1/apiconfig/internal/")
-                || uri.startsWith("/api/v1/memory/internal/")
-                || uri.startsWith("/api/v1/websearch/internal/")
-                || uri.startsWith("/api/v1/subscriptions/internal/")
-                || uri.startsWith("/api/v1/preferences/internal/")
-                || uri.startsWith("/api/v1/model-catalog/internal/");
+        return uri != null && INTERNAL_PATH_PATTERN.matcher(uri).matches();
     }
 
     @Override
