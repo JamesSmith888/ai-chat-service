@@ -112,7 +112,10 @@ log "环境变量文件权限已固化为 root:$APP_USER 640"
 if ! $SKIP_PACKAGE; then
   log "打包 jar（./mvnw -q -DskipTests package）"
   pushd "$APP_DIR" >/dev/null
-  sudo -u "$APP_USER" -H ./mvnw -q -DskipTests package \
+  # appuser 是 --no-create-home 系统账户，passwd 中的 HOME=/home/appuser 不存在，
+  # mvnw 启动时会试图创建 ~/.m2 → Permission denied。把 HOME 覆盖到 APP_DIR，
+  # 让 .m2 / .gradle 缓存落在已 chown 给 appuser 的仓库目录内（不污染 / 不要 root）。
+  sudo -u "$APP_USER" env HOME="$APP_DIR" ./mvnw -q -DskipTests package \
     || die "Maven 打包失败"
   popd >/dev/null
 fi
