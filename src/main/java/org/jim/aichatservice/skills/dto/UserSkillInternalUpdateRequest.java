@@ -3,6 +3,9 @@ package org.jim.aichatservice.skills.dto;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
+import java.util.List;
+import java.util.Map;
+
 /**
  * Internal update request used by the Python Agent.
  *
@@ -18,5 +21,17 @@ public record UserSkillInternalUpdateRequest(
         @Size(max = 1024)
         String description,
 
-        String body
+        String body,
+
+        @Size(max = 255)
+        String license,
+
+        @Size(max = 500)
+        String compatibility,
+
+        Map<String, String> metadata,
+
+        String allowedTools,
+
+        List<SkillFileEntry> files
 ) {}

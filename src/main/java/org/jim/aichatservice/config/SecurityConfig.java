@@ -41,6 +41,8 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/auth/**").permitAll()
                 // Public: anonymous quota (device-based, no user JWT)
                 .requestMatchers("/api/v1/quota/**").permitAll()
+                // Internal: service-to-service endpoints validate their own internal JWT in each controller
+                .requestMatchers("/api/v1/*/internal/**").permitAll()
                 // Internal: validated by a separate internal JWT inside the controller
                 .requestMatchers("/api/v1/mcp/internal/**").permitAll()
                 // Protected: MCP user-facing endpoints require a valid user JWT
@@ -74,8 +76,12 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/model-catalog/internal/**").permitAll()
                 // Protected: catalog browse / admin observability endpoints require a valid user JWT
                 .requestMatchers("/api/v1/model-catalog/**").authenticated()
+                // Protected: user-facing conversation archive sync/search endpoints require a valid user JWT
+                .requestMatchers("/api/v1/conversations/**").authenticated()
                 // Marketplace admin: requires ADMIN role
                 .requestMatchers("/api/v1/marketplace/admin/**").hasRole("ADMIN")
+                // Marketplace internal actions are validated by internal JWT inside the controller
+                .requestMatchers("/api/v1/marketplace/internal/**").permitAll()
                 // Marketplace transactional actions: install / uninstall / rate — require JWT
                 .requestMatchers(
                         "/api/v1/marketplace/install",

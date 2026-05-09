@@ -1,6 +1,7 @@
 package org.jim.aichatservice.skills.dto;
 
 import java.util.List;
+import java.util.Map;
 
 public record UserSkillInternalListResponse(
         List<UserSkillInternalItem> skills
@@ -14,6 +15,9 @@ public record UserSkillInternalListResponse(
             String name,
             String description,
             String body,
+                        String compatibility,
+                        Map<String, String> metadata,
+            String allowedTools,
             List<String> files  // relative filenames, e.g. ["references/api.md"]
     ) {}
 }

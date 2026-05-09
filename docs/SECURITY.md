@@ -31,12 +31,8 @@ API Key 和搜索 API Key 使用 `AesBytesEncryptor`（AES-256-GCM，12-byte 随
 | 内部接口路径 | `shouldNotFilter` 豁免（见下表），由 Controller 自行验证内部 JWT |
 
 **`shouldNotFilter` 豁免路径**（Python 使用内部 JWT 访问，不能走用户 JWT 验证）：
-- `/api/v1/mcp/internal/**`
-- `/api/v1/skills/internal/**`
-- `/api/v1/apiconfig/internal/**`
-- `/api/v1/memory/internal/**`
-- `/api/v1/websearch/internal/**`
-- `/api/v1/subscriptions/internal/**`
+- `JwtFilter` 使用正则 `^/api/v1/[^/]+/internal(?:/.*)?$` 跳过用户 JWT 校验，覆盖 `/api/v1/mcp/internal/**`、`/api/v1/skills/internal/**`、`/api/v1/marketplace/internal/**` 等所有内部模块路径
+- 每个 `*InternalController` 必须自行校验内部 JWT 并从 `uid` claim 提取用户 ID；禁止使用 `X-User-Id`
 
 **注意**：`JwtFilter` 和 `SecurityConfig` 中写 JSON 响应均须注入 Spring 管理的 `ObjectMapper` Bean（由 `JacksonConfig` 声明，已注册 `JavaTimeModule`），**禁止** `new ObjectMapper()`，否则无法序列化 `ApiResponse.timestamp`（`java.time.Instant` 类型）。
 
@@ -59,11 +55,12 @@ API Key 和搜索 API Key 使用 `AesBytesEncryptor`（AES-256-GCM，12-byte 随
 /api/v1/subscriptions/**           → authenticated()
 /api/v1/notification/**            → authenticated()
 /api/v1/marketplace/admin/**       → hasRole("ADMIN")
+/api/v1/marketplace/internal/**    → permitAll()   # 内部 JWT 在 Controller 校验
 /api/v1/marketplace/install        → authenticated()
 /api/v1/marketplace/uninstall      → authenticated()
 /api/v1/marketplace/rate           → authenticated()
 /api/v1/marketplace/**             → permitAll()
-anyRequest                         → permitAll()   # 其余暂时开放
+anyRequest                         → authenticated()   # 新端点必须显式声明授权策略
 ```
 
 - `authenticationEntryPoint` 统一返回 `ApiResponse.error("Authentication required")`（JSON，HTTP 401），不返回 HTML 重定向

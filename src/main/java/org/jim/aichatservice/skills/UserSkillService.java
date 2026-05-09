@@ -174,7 +174,13 @@ public class UserSkillService {
                             .map(UserSkillFile::getFilename)
                             .toList();
                     return new UserSkillInternalListResponse.UserSkillInternalItem(
-                            s.getName(), s.getDescription(), s.getBody(), filenames);
+                            s.getName(),
+                            s.getDescription(),
+                            s.getBody(),
+                            s.getCompatibility(),
+                            s.getMetadata(),
+                            s.getAllowedTools(),
+                            filenames);
                 })
                 .toList();
         return new UserSkillInternalListResponse(result);
@@ -231,9 +237,10 @@ public class UserSkillService {
     /**
      * Update a skill on behalf of the Python Agent (internal JWT auth).
      *
-     * <p>Resolves the skill by {@code (userId, name)} so the Agent does not
-     * need to know the opaque UUID.  Only description and body are updatable
-     * via this path (no files, license, metadata etc.).</p>
+    * <p>Resolves the skill by {@code (userId, name)} so the Agent does not
+    * need to know the opaque UUID.  Supports the same optional SKILL.md
+    * frontmatter fields as create; files use explicit full-replace semantics
+    * when the list is provided.</p>
      */
     @Transactional(timeout = 30)
     public UserSkillResponse updateInternalByName(Long userId, UserSkillInternalUpdateRequest request) {
@@ -245,11 +252,28 @@ public class UserSkillService {
         if (request.body() != null) {
             skill.setBody(request.body());
         }
+        if (request.license() != null) {
+            skill.setLicense(request.license());
+        }
+        if (request.compatibility() != null) {
+            skill.setCompatibility(request.compatibility());
+        }
+        if (request.metadata() != null) {
+            skill.setMetadata(request.metadata());
+        }
+        if (request.allowedTools() != null) {
+            skill.setAllowedTools(request.allowedTools());
+        }
         skill.setUpdatedAt(Instant.now());
         skill = repository.save(skill);
 
-        List<SkillFileResponse> fileResponses = toFileResponses(
-                fileRepository.findAllBySkillIdOrderByFilenameAsc(skill.getId()));
+        List<SkillFileResponse> fileResponses;
+        if (request.files() != null) {
+            fileRepository.deleteAllBySkillId(skill.getId());
+            fileResponses = createFiles(skill, request.files());
+        } else {
+            fileResponses = toFileResponses(fileRepository.findAllBySkillIdOrderByFilenameAsc(skill.getId()));
+        }
         log.info("User skill updated (internal), userId={} name={}", userId, request.name());
         return toResponse(skill, fileResponses);
     }

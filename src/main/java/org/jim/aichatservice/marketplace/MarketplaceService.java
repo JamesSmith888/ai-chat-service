@@ -10,6 +10,7 @@ import org.jim.aichatservice.mcp.dto.McpServerCreateRequest;
 import org.jim.aichatservice.skills.UserSkillService;
 import org.jim.aichatservice.skills.dto.UserSkillCreateRequest;
 import org.jim.aichatservice.user.User;
+import org.jim.aichatservice.user.UserRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -34,6 +35,7 @@ public class MarketplaceService {
     private final MarketplaceRegistryRepository registryRepository;
     private final McpServerConfigService mcpService;
     private final UserSkillService skillService;
+    private final UserRepository userRepository;
 
     // ── Browse ────────────────────────────────────────────────────────────
 
@@ -160,6 +162,14 @@ public class MarketplaceService {
 
         log.info("Marketplace item installed, userId={} itemId={} type={} name={}",
                 user.getId(), item.getId(), item.getItemType(), item.getName());
+    }
+
+    /** Install a marketplace item on behalf of the Python Agent. */
+    @Transactional(timeout = 30)
+    public void installInternal(Long userId, MarketplaceInstallRequest req) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new BadRequestException("User not found"));
+        install(user, req);
     }
 
     @Transactional(timeout = 30)

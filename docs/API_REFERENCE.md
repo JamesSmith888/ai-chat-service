@@ -51,7 +51,7 @@
 | `POST /api/v1/skills/update` | JWT | 更新 description/body（name 不可修改）|
 | `POST /api/v1/skills/delete` | JWT | 删除（by id）|
 | `POST /api/v1/skills/toggle` | JWT | 启用/禁用 |
-| `POST /api/v1/skills/internal/list` | 内部 JWT | Python 专用：按 `X-User-Id` 返回已启用的 skills |
+| `POST /api/v1/skills/internal/list` | 内部 JWT | Python 专用：从 internal JWT `uid` claim 提取用户并返回已启用的 skills；每项必须包含 `name` / `description` / `body` / `compatibility` / `metadata` / `allowedTools` / `files`，其中 `allowedTools` 是 Python `activate_skill` 后的运行时工具边界契约，`metadata` 可携带 `requiredEnv` / `optionalEnv` / `allowedHosts` / `baseUrlEnv` / `httpAuth` 等 runtime requirements |
 
 ## ApiConfig API（用户 API Key 配置）
 
@@ -92,6 +92,23 @@
 - Embedding 存储为 `float8[]`（不依赖 pgvector），相似度通过 PL/pgSQL `cosine_similarity()` 计算
 - Schema：V8；唯一约束 `(user_id, memory_type, namespace, mem_key)`
 
+## Conversation Archive API（会话档案）
+
+| 端点 | 鉴权 | 说明 |
+|---|---|---|
+| `POST /api/v1/conversations/sync` | JWT | Flutter 登录用户同步本地会话消息；幂等 upsert by `(user, threadId, clientMessageId)` |
+| `POST /api/v1/conversations/search` | JWT | 搜索当前用户的会话档案，优先 FTS，失败/无结果时回退 ILIKE 与最近消息 |
+| `POST /api/v1/conversations/list` | JWT | 列出最近会话元数据 |
+| `POST /api/v1/conversations/by-thread-id` | JWT | 按 `threadId` 读取会话，可选带消息 |
+| `POST /api/v1/conversations/delete` | JWT | 按 `threadId` 软删除会话 |
+| `POST /api/v1/conversations/internal/search` | 内部 JWT | Python `session_search` 专用；从 internal JWT `uid` claim 提取用户 |
+| `POST /api/v1/conversations/internal/by-thread-id` | 内部 JWT | Python 按 `threadId` 拉取有限上下文 |
+
+- 档案层表：`conversations` / `conversation_messages`（Flyway V31），与 `user_memories` 长期记忆层分离。
+- `sync` payload 包含普通消息正文、生成图片 `prompt/image_url/model/aspect_ratio/cached`、工具调用/结果摘要、顶层 `citations` / `usageMetadata` / `planMetadata`，以及 allow-list `metadata`（当前 supplement 5 字段：`isSupplement` / `supplementId` / `supplementMode` / `supplementAcknowledged` / `supplementAutoSent`）；禁止上传完整工具 payload、文件全文、凭据。引用、用量、计划字段禁止塞回 `metadata`。
+- `source` 是通用来源标签，默认 `chat`；不要把具体客户端名称写入服务端默认值。
+- 搜索结果只返回紧凑 hit：标题、threadId、role、时间、snippet、生成图 metadata、citations / usage / plan 摘要与 allow-list message metadata；完整 transcript 需按 `threadId` 另取有限窗口。`by-thread-id` 请求可传 `messageLimit`（1–500），未传时由 `conversation.archive.message-window-limit` 默认限制。当前 search metadata allow-list 仅包含 supplement 5 字段，禁止透传完整 JSONB metadata。
+
 ## WebSearch API（用户网络搜索 API Key 配置）
 
 | 端点 | 鉴权 | 说明 |
@@ -116,7 +133,7 @@
 | `POST /api/v1/subscriptions/update` | JWT | 更新订阅（按 id）|
 | `POST /api/v1/subscriptions/delete` | JWT | 删除（按 id）|
 | `POST /api/v1/subscriptions/toggle` | JWT | 启用/禁用 |
-| `POST /api/v1/subscriptions/internal/create` | 内部 JWT | Python Agent 工具：用 X-User-Id 创建订阅 |
+| `POST /api/v1/subscriptions/internal/create` | 内部 JWT | Python Agent 工具：从 internal JWT `uid` claim 提取用户并创建订阅 |
 | `POST /api/v1/notification/inbox/list` | JWT | 分页列出站内信（默认每页 20 条）|
 | `POST /api/v1/notification/inbox/detail` | JWT | 获取单条详情（自动标记已读）|
 | `POST /api/v1/notification/inbox/read` | JWT | 标记单条已读 |
@@ -135,12 +152,14 @@
 | `POST /api/v1/marketplace/detail` | 无（登录时附带用户状态）| 扩展详情 |
 | `POST /api/v1/marketplace/registries` | 无 | 第三方市场注册表 |
 | `POST /api/v1/marketplace/install` | JWT | 一键安装（委托给 McpServerConfigService 或 UserSkillService）|
+| `POST /api/v1/marketplace/internal/install` | Internal JWT (`uid`) | Python Agent 代表用户安装官方 Marketplace item；复用 `MarketplaceService.install` 语义 |
 | `POST /api/v1/marketplace/uninstall` | JWT | 取消安装记录（不删除已配置的 MCP/Skill）|
 | `POST /api/v1/marketplace/rate` | JWT | 提交/更新评分（1–5），原子更新统计 |
 | `POST /api/v1/marketplace/admin/**` | ADMIN JWT | 管理端 CRUD（items/categories/registries）|
 
 - 5 张表：`marketplace_categories`、`marketplace_items`、`marketplace_ratings`、`marketplace_installs`、`marketplace_registries`（V9 迁移）
 - `itemType`：`'MCP'` 或 `'SKILL'`（VARCHAR，非 ENUM）
+- `internal/install` 仅供 ai-chat-agent 使用；Controller 必须从内部 JWT 的 `uid` claim 提取用户，禁止读取 `X-User-Id`
 - Seed 数据（V9）：9 个内置分类 + 3 个第三方注册表（Smithery、Glama、mcp.run）
 
 ## Model Catalog API（模型上下文窗口字典）

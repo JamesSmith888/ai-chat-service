@@ -103,7 +103,7 @@ public record XxxResponse(
 供其他后端服务（如 ai-chat-agent）调用的"内部接口"遵循以下额外规范：
 
 - 路径前缀统一为 `/api/v1/<domain>/internal/`，与用户端接口路径隔离
-- 鉴权：通过 `@RequestHeader("Authorization")` 读取内部 JWT，调用 `TokenService.isInternalTokenValid()` 验证；同时通过 `@RequestHeader("X-User-Id")` 读取目标用户 ID
+- 鉴权：通过 `@RequestHeader("Authorization")` 读取内部 JWT，调用 `TokenService.isInternalTokenValid()` 验证，并通过 `TokenService.extractInternalUserId()` 从 `uid` Claim 读取目标用户 ID；禁止读取 `X-User-Id`
 - **不使用** `@AuthenticationPrincipal`，内部接口不走 Spring Security 用户上下文
 - 内部接口**不对外暴露**，由 `SecurityConfig` 中 `.requestMatchers("/api/v1/*/internal/**").permitAll()` 放行（跳过 JwtFilter），由自身验证内部 token
 - 内部接口的校验逻辑下沉到 Controller 的私有方法或单独的 `validateInternalToken()` 方法，不污染 Service 层
@@ -111,19 +111,23 @@ public record XxxResponse(
 ```java
 @PostMapping("/internal/xxx/list")
 public ResponseEntity<ApiResponse<XxxInternalListResponse>> internalList(
-        @RequestHeader("Authorization") String authorizationHeader,
-        @RequestHeader("X-User-Id") Long userId) {
-    validateInternalToken(authorizationHeader);
+        @RequestHeader("Authorization") String authorizationHeader) {
+    Long userId = validateAndExtractUserId(authorizationHeader);
     XxxInternalListResponse response = xxxService.listByUserId(userId);
     return ResponseEntity.ok(ApiResponse.ok(response));
 }
 
-private void validateInternalToken(String authorizationHeader) {
+private Long validateAndExtractUserId(String authorizationHeader) {
     String token = authorizationHeader.startsWith("Bearer ")
             ? authorizationHeader.substring(7)
             : authorizationHeader;
     if (!tokenService.isInternalTokenValid(token)) {
         throw new UnauthorizedException("Invalid internal service token");
     }
+    Long userId = tokenService.extractInternalUserId(token);
+    if (userId == null) {
+        throw new UnauthorizedException("Internal token missing required uid claim");
+    }
+    return userId;
 }
 ```
