@@ -63,13 +63,15 @@ public class UserSkill {
     private String compatibility;
 
     /**
-     * Arbitrary key-value metadata (optional).  Stored as JSONB to allow
-     * flexible extension without schema migrations.
+     * Arbitrary metadata (optional).  Stored as JSONB to allow flexible
+     * extension without schema migrations.  Values may be strings, lists,
+     * or nested maps (e.g. {@code requiredEnv: ["TOKEN_A"]},
+     * {@code httpAuth: {"type": "bearer", "env": "MY_TOKEN"}}).
      */
     @Setter
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "metadata", columnDefinition = "jsonb")
-    private Map<String, String> metadata;
+    private Map<String, Object> metadata;
 
     /**
      * Space-delimited list of pre-approved tools the skill may use

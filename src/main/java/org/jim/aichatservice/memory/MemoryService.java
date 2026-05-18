@@ -16,6 +16,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
@@ -41,6 +42,14 @@ public class MemoryService {
 
     private final UserMemoryRepository repository;
     private final ExecutorService memoryQueryExecutor;
+
+    /**
+     * Limits concurrent {@link #batchRetrieve} calls.  Each batch fires 5
+     * parallel DB queries on {@code memoryQueryExecutor}; with HikariCP
+     * {@code maximum-pool-size=10}, allowing more than 2 concurrent batches
+     * risks exhausting the connection pool and causing deadlock/timeouts.
+     */
+    private final Semaphore batchRetrieveSemaphore = new Semaphore(2);
 
     // ── PUT (upsert) ─────────────────────────────────────────────────────────
 
@@ -139,6 +148,28 @@ public class MemoryService {
      * read connection from the pool (all are SELECT-only).</p>
      */
     public MemoryBatchRetrieveResponse batchRetrieve(Long userId, MemoryBatchRetrieveRequest req) {
+        // Guard: limit concurrency to avoid exhausting the HikariCP pool
+        // (each batch fires 5 parallel queries, pool has 10 connections).
+        boolean acquired;
+        try {
+            acquired = batchRetrieveSemaphore.tryAcquire(5, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            log.warn("batchRetrieve interrupted while waiting for semaphore, userId={}", userId);
+            return new MemoryBatchRetrieveResponse(List.of(), List.of(), List.of(), List.of(), null);
+        }
+        if (!acquired) {
+            log.warn("batchRetrieve semaphore timeout — too many concurrent batches, userId={}", userId);
+            return new MemoryBatchRetrieveResponse(List.of(), List.of(), List.of(), List.of(), null);
+        }
+        try {
+            return doBatchRetrieve(userId, req);
+        } finally {
+            batchRetrieveSemaphore.release();
+        }
+    }
+
+    private MemoryBatchRetrieveResponse doBatchRetrieve(Long userId, MemoryBatchRetrieveRequest req) {
         // Fire all queries concurrently on the dedicated bounded executor.
         var profileF = CompletableFuture.supplyAsync(() ->
                 repository.findRecentByType(userId, "profile", PROFILE_BATCH_LIMIT)

@@ -15,7 +15,7 @@ public record UserSkillResponse(
         // Optional frontmatter fields (null when not set)
         String license,
         String compatibility,
-        Map<String, String> metadata,
+        Map<String, Object> metadata,
         String allowedTools,
         // Bundled file metadata (content fetched separately via /skills/file/content)
         List<SkillFileResponse> files

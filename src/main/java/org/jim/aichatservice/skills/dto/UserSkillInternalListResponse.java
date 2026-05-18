@@ -16,7 +16,7 @@ public record UserSkillInternalListResponse(
             String description,
             String body,
                         String compatibility,
-                        Map<String, String> metadata,
+                        Map<String, Object> metadata,
             String allowedTools,
             List<String> files  // relative filenames, e.g. ["references/api.md"]
     ) {}

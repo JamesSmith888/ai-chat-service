@@ -31,6 +31,9 @@ public class UserPreferenceService {
     /** Approval-mode preference (constraint #86 in ai-chat-agent). */
     public static final String KEY_APPROVAL_MODE = "approval_mode";
 
+    /** Tool output compression toggle (RTK-inspired terminal noise reduction). */
+    public static final String KEY_OUTPUT_COMPRESSION = "output_compression";
+
     /**
      * Whitelisted preference keys.  Adding a new key requires:
      *   1. Adding the key constant + entry to {@link #ALLOWED_VALUES_BY_KEY}.
@@ -39,7 +42,8 @@ public class UserPreferenceService {
      *      caller to use the new key.
      */
     private static final Map<String, Set<String>> ALLOWED_VALUES_BY_KEY = Map.of(
-            KEY_APPROVAL_MODE, Set.of("manual", "conservative", "permissive")
+            KEY_APPROVAL_MODE, Set.of("manual", "conservative", "permissive"),
+            KEY_OUTPUT_COMPRESSION, Set.of("true", "false")
     );
 
     /**

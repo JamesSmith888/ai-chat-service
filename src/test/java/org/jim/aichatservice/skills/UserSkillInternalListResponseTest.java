@@ -17,7 +17,7 @@ class UserSkillInternalListResponseTest {
                 "Use Apollo over HTTP.",
                 "# Apollo",
                 "Needs desktop network access.",
-                Map.of("requiredEnv", "GRAYLOG_TOKEN", "allowedHosts", "graylog.example.com"),
+                Map.<String, Object>of("requiredEnv", "GRAYLOG_TOKEN", "allowedHosts", "graylog.example.com"),
                 "desktop__http_request",
                 List.of("references/apollo.md")
         );

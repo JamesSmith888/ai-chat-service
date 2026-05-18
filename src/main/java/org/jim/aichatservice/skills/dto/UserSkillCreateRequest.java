@@ -32,8 +32,8 @@ public record UserSkillCreateRequest(
         @Size(max = 500)
         String compatibility,
 
-        /** Arbitrary key-value metadata map. */
-        Map<String, String> metadata,
+        /** Arbitrary metadata map.  Values may be strings, lists, or nested maps. */
+        Map<String, Object> metadata,
 
         /** Space-delimited pre-approved tools, e.g. "Bash(git:*) Read" (experimental). */
         String allowedTools,

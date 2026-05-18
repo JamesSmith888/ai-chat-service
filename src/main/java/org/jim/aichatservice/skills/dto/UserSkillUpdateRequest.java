@@ -28,7 +28,7 @@ public record UserSkillUpdateRequest(
         @Size(max = 500)
         String compatibility,
 
-        Map<String, String> metadata,
+        Map<String, Object> metadata,
 
         String allowedTools,
 
