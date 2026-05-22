@@ -79,7 +79,7 @@ ai-chat-service/
 │   │   │   └── config/                 # 配置（SecurityConfig / JacksonConfig / JpaConfig / AgentClientConfig）
 │   │   └── resources/
 │   │       ├── application.yml
-│   │       └── db/migration/           # Flyway 迁移脚本（V1–V32）
+│   │       └── db/migration/           # Flyway 迁移脚本（V1–V36）
 │   └── test/
 └── .env.example
 ```
@@ -120,3 +120,7 @@ ai-chat-service/
 | V30 | `create_model_catalog`（**全局** 模型上下文窗口字典表，`(provider, model_pattern, pattern_type, context_window, source)`，操作员维护；`source ∈ {official_doc, community_inferred, user_reported}` CHECK；服务端 Caffeine 5 min 缓存 + Python 端 TTL+SWR + invalidation broadcast。详见 ai-chat-agent 约束 #57） |
 | V31 | `create_conversation_archive`（`conversations` / `conversation_messages` 跨会话 transcript 档案层，FTS + JSONB metadata；与 `user_memories` 长期记忆层分离，供 Python `session_search` 查询旧会话和生成图 prompt/URL） |
 | V32 | `conversation_archive_structured_fields`（把 `citations` / `usage_metadata` / `plan_metadata` 从通用 `metadata` 拆为顶层 JSONB 字段，metadata 收紧为 supplement allow-list，并更新 FTS 索引） |
+| V33 | `add_refresh_token_cleanup_index`（refresh token 清理索引） |
+| V34 | `create_system_settings`（Admin 可调 Tier-2 Agent 运行时旋钮基础表与初始 21 项 seed） |
+| V35 | `add_skill_delivery_guard_settings`（新增 Skill 激活相关性与非 plan 准备型交付兜底 4 项运行时旋钮） |
+| V36 | `add_tool_gate_recovery_settings`（新增 Tool Gate Recovery 6 项运行时旋钮） |

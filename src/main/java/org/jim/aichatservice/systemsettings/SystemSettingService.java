@@ -49,6 +49,12 @@ public class SystemSettingService {
             Map.entry("plan_step_tool_budget_medium", new int[]{4, 50}),
             Map.entry("plan_step_tool_budget_complex", new int[]{8, 50}),
             Map.entry("draft_max_continuations", new int[]{1, 50}),
+            Map.entry("skill_activation_relevance_min_overlap", new int[]{1, 5}),
+            Map.entry("tool_gate_max_tools_per_request", new int[]{1, 10}),
+            Map.entry("tool_gate_max_approvals_per_turn", new int[]{0, 30}),
+            Map.entry("tool_gate_catalog_max_results", new int[]{3, 50}),
+            Map.entry("delivery_guard_max_continuations", new int[]{0, 5}),
+            Map.entry("delivery_guard_min_response_chars", new int[]{50, 2000}),
             Map.entry("hitl_pending_ttl_seconds", new int[]{60, 86400}),
             Map.entry("checkpoint_ttl_hours", new int[]{1, 8760}),
             Map.entry("subagent_max_iterations", new int[]{2, 40}),
@@ -57,14 +63,18 @@ public class SystemSettingService {
 
     private static final Map<String, double[]> FLOAT_RANGES = Map.of(
             "context_window_slide_threshold", new double[]{0.3, 0.9},
-            "context_window_critical_threshold", new double[]{0.6, 0.95}
+            "context_window_critical_threshold", new double[]{0.6, 0.95},
+            "tool_gate_judge_timeout_seconds", new double[]{5.0, 60.0},
+            "tool_gate_min_confidence", new double[]{0.0, 1.0}
     );
 
     private static final Set<String> BOOL_KEYS = Set.of(
             "tool_output_compression_enabled",
             "plan_end_state_eval_enabled",
             "subagent_enabled",
-            "skill_context_tool_narrowing_enabled"
+            "tool_gate_recovery_enabled",
+                "skill_context_tool_narrowing_enabled",
+                "skill_activation_relevance_guard_enabled"
     );
 
     /** Freeform string keys (no value validation beyond length). */

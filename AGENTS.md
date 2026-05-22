@@ -17,7 +17,7 @@
 - 用户长期记忆（`user_memories` 表，float8[] embedding，PL/pgSQL 余弦相似度）
 - 订阅推送 / 站内信（`user_subscriptions` + `push_notification_contents`）
 - 扩展市场（MCP & Skills 官方市场 + 第三方注册表）
-- 全局运行时设置（`system_settings` 表，Flyway V34）— Admin UI 可调的 21 个 Agent 运行时旋钮，Python 定期拉取
+- 全局运行时设置（`system_settings` 表，Flyway V34/V35/V36）— Admin UI 可调的 31 个 Agent 运行时旋钮，Python 定期拉取
 
 ---
 
