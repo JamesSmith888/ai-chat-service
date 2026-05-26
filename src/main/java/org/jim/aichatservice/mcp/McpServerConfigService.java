@@ -2,11 +2,13 @@ package org.jim.aichatservice.mcp;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.jim.aichatservice.auth.TokenService;
 import org.jim.aichatservice.common.exception.BadRequestException;
 import org.jim.aichatservice.mcp.dto.*;
 import org.jim.aichatservice.user.User;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestClient;
@@ -25,6 +27,7 @@ public class McpServerConfigService {
 
     private final McpServerConfigRepository repository;
     private final McpHeadersCrypto headersCrypto;
+    private final TokenService tokenService;
     @Qualifier("agentRestClient")
     private final RestClient restClient;
 
@@ -44,6 +47,7 @@ public class McpServerConfigService {
                 .build();
         config = repository.save(config);
         log.info("MCP server config created, userId={} name={} hasHeaders={}", user.getId(), config.getName(), config.getHeadersEncrypted() != null);
+        invalidatePythonMcpCacheAsync(String.valueOf(user.getId()));
         return toResponse(config);
     }
 
@@ -83,6 +87,7 @@ public class McpServerConfigService {
         config.setUpdatedAt(Instant.now());
         config = repository.save(config);
         log.info("MCP server config updated, userId={} id={}", user.getId(), request.id());
+        invalidatePythonMcpCacheAsync(String.valueOf(user.getId()));
         return toResponse(config);
     }
 
@@ -92,6 +97,7 @@ public class McpServerConfigService {
                 .orElseThrow(() -> new BadRequestException("MCP server not found"));
         repository.delete(config);
         log.info("MCP server config deleted, userId={} id={}", user.getId(), request.id());
+        invalidatePythonMcpCacheAsync(String.valueOf(user.getId()));
     }
 
     /**
@@ -107,6 +113,7 @@ public class McpServerConfigService {
         repository.findByUserIdAndName(user.getId(), name).ifPresent(config -> {
             repository.delete(config);
             log.info("MCP server config deleted via marketplace uninstall, userId={} name={}", user.getId(), name);
+            invalidatePythonMcpCacheAsync(String.valueOf(user.getId()));
         });
     }
 
@@ -118,6 +125,7 @@ public class McpServerConfigService {
         config.setUpdatedAt(Instant.now());
         config = repository.save(config);
         log.info("MCP server config toggled, userId={} id={} enabled={}", user.getId(), request.id(), request.enabled());
+        invalidatePythonMcpCacheAsync(String.valueOf(user.getId()));
         return toResponse(config);
     }
 
@@ -143,6 +151,7 @@ public class McpServerConfigService {
         }
 
         log.info("MCP servers imported, userId={} imported={} skipped={}", user.getId(), imported, skippedNames.size());
+        invalidatePythonMcpCacheAsync(String.valueOf(user.getId()));
         return new McpServerImportResponse(imported, skippedNames.size(), skippedNames);
     }
 
@@ -225,6 +234,22 @@ public class McpServerConfigService {
             log.warn("Failed to decrypt MCP headers, configId={} name={} reason={}",
                     config.getId(), config.getName(), e.getMessage());
             return Collections.emptyMap();
+        }
+    }
+
+    @Async
+    public void invalidatePythonMcpCacheAsync(String userId) {
+        String token = tokenService.generateInternalTokenForUser(userId);
+        try {
+            restClient.post()
+                    .uri("/api/v1/mcp/cache/invalidate")
+                    .header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .retrieve()
+                    .toBodilessEntity();
+            log.info("python mcp cache invalidated, userId={}", userId);
+        } catch (RestClientException e) {
+            log.warn("python mcp cache invalidation failed, userId={} error={}", userId, e.getMessage());
         }
     }
 }

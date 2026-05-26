@@ -84,3 +84,7 @@ app:
     # when no proxy is in use; otherwise set to the exact hop count to enable
     # X-Forwarded-For-aware client IP extraction.  See AGENTS.md SECURITY.md.
     trusted-proxy-count: ${TRUSTED_PROXY_COUNT:0}
+
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level [%X{request_id:-}] %logger{36} - %msg%n"

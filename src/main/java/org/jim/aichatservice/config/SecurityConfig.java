@@ -5,6 +5,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.jim.aichatservice.auth.JwtFilter;
 import org.jim.aichatservice.common.ApiResponse;
+import org.jim.aichatservice.common.RequestIdFilter;
 import org.jim.aichatservice.common.ratelimit.IpRateLimitFilter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -27,6 +28,7 @@ public class SecurityConfig {
 
     private final JwtFilter jwtFilter;
     private final IpRateLimitFilter ipRateLimitFilter;
+    private final RequestIdFilter requestIdFilter;
     private final ObjectMapper objectMapper;
 
     @Bean
@@ -114,7 +116,9 @@ public class SecurityConfig {
             .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)
             // IP rate-limit fires before JwtFilter so anonymous spam can't even reach
             // the JWT parser.  Authenticated requests are skipped inside the filter.
-            .addFilterBefore(ipRateLimitFilter, JwtFilter.class);
+            .addFilterBefore(ipRateLimitFilter, JwtFilter.class)
+            // Request-ID correlation: runs first so MDC is available throughout the entire chain.
+            .addFilterBefore(requestIdFilter, IpRateLimitFilter.class);
 
         return http.build();
     }
