@@ -5,12 +5,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jim.aichatservice.common.ApiResponse;
 import org.jim.aichatservice.device.dto.*;
+import org.jim.aichatservice.user.User;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.core.userdetails.UserDetails;
-import org.jim.aichatservice.user.User;
-import org.jim.aichatservice.user.UserRepository;
-import org.jim.aichatservice.common.exception.UnauthorizedException;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -22,18 +19,16 @@ import java.util.List;
 public class DeviceAuthorizationController {
 
     private final DeviceAuthorizationService deviceAuthorizationService;
-    private final UserRepository userRepository;
 
     /**
      * Grant same-account authorization (user authorizes access to their own device).
      */
     @PostMapping("/grant")
     public ResponseEntity<ApiResponse<DeviceAuthResponse>> grant(
-            @AuthenticationPrincipal UserDetails userDetails,
+            @AuthenticationPrincipal User user,
             @RequestBody @Valid DeviceAuthGrantRequest request) {
-        Long userId = resolveUserId(userDetails);
         DeviceAuthResponse response = deviceAuthorizationService.grantSameAccount(
-                userId, request.deviceId(), request.deviceName(), request.grantType());
+                user.getId(), request.deviceId(), request.deviceName(), request.grantType());
         return ResponseEntity.ok(ApiResponse.ok(response));
     }
 
@@ -42,12 +37,11 @@ public class DeviceAuthorizationController {
      */
     @PostMapping("/pairing-code")
     public ResponseEntity<ApiResponse<PairingCodeResponse>> createPairingCode(
-            @AuthenticationPrincipal UserDetails userDetails,
+            @AuthenticationPrincipal User user,
             @RequestBody @Valid DeviceAuthGrantRequest request) {
-        Long userId = resolveUserId(userDetails);
-        String code = deviceAuthorizationService.createPairingCode(
-                userId, request.deviceId(), request.deviceName());
-        return ResponseEntity.ok(ApiResponse.ok(new PairingCodeResponse(code)));
+        PairingCodeResponse code = deviceAuthorizationService.createPairingCode(
+                user.getId(), request.deviceId(), request.deviceName());
+        return ResponseEntity.ok(ApiResponse.ok(code));
     }
 
     /**
@@ -55,11 +49,10 @@ public class DeviceAuthorizationController {
      */
     @PostMapping("/claim")
     public ResponseEntity<ApiResponse<DeviceAuthResponse>> claimPairingCode(
-            @AuthenticationPrincipal UserDetails userDetails,
+            @AuthenticationPrincipal User user,
             @RequestBody @Valid ClaimPairingCodeRequest request) {
-        Long userId = resolveUserId(userDetails);
         DeviceAuthResponse response = deviceAuthorizationService.claimPairingCode(
-                userId, request.code(), request.grantType());
+                user.getId(), request.code(), request.grantType());
         return ResponseEntity.ok(ApiResponse.ok(response));
     }
 
@@ -68,9 +61,8 @@ public class DeviceAuthorizationController {
      */
     @PostMapping("/list-controlled")
     public ResponseEntity<ApiResponse<List<DeviceAuthResponse>>> listControlled(
-            @AuthenticationPrincipal UserDetails userDetails) {
-        Long userId = resolveUserId(userDetails);
-        List<DeviceAuthResponse> list = deviceAuthorizationService.listByController(userId);
+            @AuthenticationPrincipal User user) {
+        List<DeviceAuthResponse> list = deviceAuthorizationService.listByController(user.getId());
         return ResponseEntity.ok(ApiResponse.ok(list));
     }
 
@@ -79,9 +71,8 @@ public class DeviceAuthorizationController {
      */
     @PostMapping("/list-owned")
     public ResponseEntity<ApiResponse<List<DeviceAuthResponse>>> listOwned(
-            @AuthenticationPrincipal UserDetails userDetails) {
-        Long userId = resolveUserId(userDetails);
-        List<DeviceAuthResponse> list = deviceAuthorizationService.listByOwner(userId);
+            @AuthenticationPrincipal User user) {
+        List<DeviceAuthResponse> list = deviceAuthorizationService.listByOwner(user.getId());
         return ResponseEntity.ok(ApiResponse.ok(list));
     }
 
@@ -90,19 +81,9 @@ public class DeviceAuthorizationController {
      */
     @PostMapping("/revoke")
     public ResponseEntity<ApiResponse<Boolean>> revoke(
-            @AuthenticationPrincipal UserDetails userDetails,
+            @AuthenticationPrincipal User user,
             @RequestBody @Valid DeviceAuthRevokeRequest request) {
-        Long userId = resolveUserId(userDetails);
-        boolean result = deviceAuthorizationService.revoke(request.authorizationId(), userId);
+        boolean result = deviceAuthorizationService.revoke(request.authorizationId(), user.getId());
         return ResponseEntity.ok(ApiResponse.ok(result));
-    }
-
-    private Long resolveUserId(UserDetails userDetails) {
-        if (userDetails == null) {
-            throw new UnauthorizedException("Not authenticated");
-        }
-        User user = userRepository.findByEmail(userDetails.getUsername())
-                .orElseThrow(() -> new UnauthorizedException("User not found"));
-        return user.getId();
     }
 }

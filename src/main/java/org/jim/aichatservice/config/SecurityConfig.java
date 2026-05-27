@@ -80,6 +80,10 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/model-catalog/**").authenticated()
                 // Protected: user-facing conversation archive sync/search endpoints require a valid user JWT
                 .requestMatchers("/api/v1/conversations/**").authenticated()
+                // Internal: device authorization validation for the Python agent (validated by internal JWT inside the controller)
+                .requestMatchers("/api/v1/device/internal/**").permitAll()
+                // Protected: device authorization user-facing endpoints require a valid user JWT
+                .requestMatchers("/api/v1/device/**").authenticated()
                 // System settings admin: requires ADMIN role
                 .requestMatchers("/api/v1/system-settings/admin/**").hasRole("ADMIN")
                 // System settings internal: validated by internal JWT inside the controller

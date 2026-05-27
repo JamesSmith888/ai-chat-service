@@ -1,5 +1,8 @@
 package org.jim.aichatservice.device.dto;
 
+import java.time.Instant;
+
 public record PairingCodeResponse(
-        String code
+        String code,
+        Instant expiresAt
 ) {}

@@ -3,7 +3,9 @@ package org.jim.aichatservice.device;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jim.aichatservice.common.exception.BadRequestException;
+import org.jim.aichatservice.device.dto.AuthorizedDeviceForControllerItem;
 import org.jim.aichatservice.device.dto.DeviceAuthResponse;
+import org.jim.aichatservice.device.dto.PairingCodeResponse;
 import org.jim.aichatservice.user.User;
 import org.jim.aichatservice.user.UserRepository;
 import org.springframework.stereotype.Service;
@@ -20,7 +22,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class DeviceAuthorizationService {
 
-    private static final Duration PAIRING_CODE_TTL = Duration.ofSeconds(30);
+    private static final Duration PAIRING_CODE_TTL = Duration.ofMinutes(5);
     private static final int PAIRING_CODE_LENGTH = 6;
     private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -71,7 +73,7 @@ public class DeviceAuthorizationService {
      * The PC owner calls this; the code is shown on PC for the controller to enter.
      */
     @Transactional
-    public String createPairingCode(Long ownerUserId, String deviceId, String deviceName) {
+    public PairingCodeResponse createPairingCode(Long ownerUserId, String deviceId, String deviceName) {
         String code = generatePairingCode();
         Instant expiresAt = Instant.now().plus(PAIRING_CODE_TTL);
 
@@ -90,20 +92,25 @@ public class DeviceAuthorizationService {
                 .build();
         repository.save(auth);
         log.info("Pairing code created: ownerUserId={}, deviceId={}, expiresAt={}", ownerUserId, deviceId, expiresAt);
-        return code;
+        return new PairingCodeResponse(code, expiresAt);
     }
 
     /**
-     * Controller claims a pairing code, completing the cross-account authorization.
+     * Controller claims a pairing code, completing the authorization.
+     * Supports both cross-account pairing (controller is a different user from the
+     * device owner) and same-account pairing (controller is the same user, e.g.
+     * the user's phone claiming a code generated on their laptop).
+     * In both cases, possession of a time-limited code is sufficient proof of intent.
      */
     @Transactional
     public DeviceAuthResponse claimPairingCode(Long controllerUserId, String code, String grantType) {
         DeviceAuthorization auth = repository.findByPairingCode(code, Instant.now())
                 .orElseThrow(() -> new BadRequestException("Invalid or expired pairing code"));
 
-        if (auth.getOwner().getId().equals(controllerUserId)) {
-            throw new BadRequestException("Cannot pair with your own device using a code");
-        }
+        boolean sameAccount = auth.getOwner().getId().equals(controllerUserId);
+        // Same-account claims (e.g. phone + laptop on the same account) are
+        // equivalent to grantSameAccount() and are fully valid — the user holds
+        // a time-limited code they generated on their own device.
 
         User controller = userRepository.findById(controllerUserId)
                 .orElseThrow(() -> new BadRequestException("User not found"));
@@ -121,8 +128,8 @@ public class DeviceAuthorizationService {
                 .expiresAt(expiresAt)
                 .build();
         repository.save(newAuth);
-        log.info("Pairing code claimed: controllerUserId={}, ownerUserId={}, deviceId={}",
-                controllerUserId, auth.getOwner().getId(), auth.getDeviceId());
+        log.info("Pairing code claimed: controllerUserId={}, ownerUserId={}, deviceId={}, sameAccount={}",
+                controllerUserId, auth.getOwner().getId(), auth.getDeviceId(), sameAccount);
         return toResponse(newAuth);
     }
 
@@ -162,6 +169,23 @@ public class DeviceAuthorizationService {
     public List<DeviceAuthResponse> listByController(Long controllerUserId) {
         return repository.findActiveByController(controllerUserId, Instant.now()).stream()
                 .map(this::toResponse)
+                .toList();
+    }
+
+    /**
+     * Internal: list authorized devices for a controller, returning compact info
+     * for Python to do cross-account routing/discovery.
+     * Returns only real cross-account authorizations (owner != controller).
+     */
+    public List<AuthorizedDeviceForControllerItem> listAuthorizedForControllerInternal(Long controllerUserId) {
+        return repository.findActiveByController(controllerUserId, Instant.now()).stream()
+                .filter(da -> !da.getOwner().getId().equals(controllerUserId)) // exclude same-account
+                .map(da -> new AuthorizedDeviceForControllerItem(
+                        da.getOwner().getId(),
+                        da.getDeviceId(),
+                        da.getDeviceName(),
+                        da.getGrantType()
+                ))
                 .toList();
     }
 

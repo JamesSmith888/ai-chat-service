@@ -10,6 +10,8 @@ import org.jim.aichatservice.device.dto.*;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
+
 @Slf4j
 @RestController
 @RequestMapping("/api/v1/device/internal")
@@ -44,6 +46,19 @@ public class DeviceAuthorizationInternalController {
         DeviceAuthResponse response = deviceAuthorizationService.grantSameAccount(
                 userId, request.deviceId(), request.deviceName(), request.grantType());
         return ResponseEntity.ok(ApiResponse.ok(response));
+    }
+
+    /**
+     * Python agent calls this to discover which cross-account devices the controller user
+     * is authorized to control. Used to build the remote-device list for the mobile selector.
+     */
+    @PostMapping("/list-authorized-for-controller")
+    public ResponseEntity<ApiResponse<List<AuthorizedDeviceForControllerItem>>> listAuthorizedForController(
+            @RequestHeader("Authorization") String authHeader) {
+        Long controllerId = validateAndExtractUserId(authHeader);
+        List<AuthorizedDeviceForControllerItem> items =
+                deviceAuthorizationService.listAuthorizedForControllerInternal(controllerId);
+        return ResponseEntity.ok(ApiResponse.ok(items));
     }
 
     private Long validateAndExtractUserId(String authHeader) {
